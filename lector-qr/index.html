@@ -525,6 +525,15 @@
           document.querySelector('main').prepend(warn);
         }
         renderHistory();
+        // Imagen enviada por Barras ("Probar en Lector QR"); se consume una sola vez.
+        let entrante = null;
+        try {
+          entrante = sessionStorage.getItem('lector-qr:imagen');
+          sessionStorage.removeItem('lector-qr:imagen');
+        } catch {}
+        if (entrante && entrante.startsWith('data:image/')) {
+          try { decodeImage(await (await fetch(entrante)).blob(), 'Barras'); } catch {}
+        }
       })();
     })();
   </script>

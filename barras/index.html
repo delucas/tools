@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%26%23x1f3f7%3B%3C/text%3E%3C/svg%3E">
+  <title>Barras</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <style>
+    #canvas { max-width: 100%; height: auto; }
+    @media (max-width: 576px) {
+      input, select { font-size: 16px; }
+    }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+    p.signature { font-size: 0.8em; }
+  </style>
+</head>
+<body>
+
+  <main class="container py-4">
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">🏷️ Barras</h1>
+        <p class="text-body-secondary mb-0">Generá códigos de barras Code 128, EAN, UPC e ITF, en PNG o SVG.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button id="share" class="btn btn-outline-secondary btn-sm" type="button">🔗 Compartir</button>
+        <button id="reset" class="btn btn-outline-secondary btn-sm" type="button">🗑️ Reiniciar</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+    <hr>
+
+    <div class="row g-4">
+      <div class="col-12 col-lg-5">
+        <span class="form-label" id="presets-label">Atajos</span>
+        <div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-labelledby="presets-label">
+          <button class="btn btn-outline-primary btn-sm" type="button" data-preset="producto">🛒 Producto (EAN-13)</button>
+          <button class="btn btn-outline-primary btn-sm" type="button" data-preset="inventario">🏷️ Inventario (Code 128)</button>
+          <button class="btn btn-outline-primary btn-sm" type="button" data-preset="caja">📦 Caja (ITF-14)</button>
+        </div>
+        <div class="mb-3">
+          <label for="f-formato" class="form-label">Formato</label>
+          <select id="f-formato" class="form-select">
+            <option value="CODE128">Code 128 (texto ASCII)</option>
+            <option value="EAN13">EAN-13 (12 o 13 dígitos)</option>
+            <option value="EAN8">EAN-8 (7 u 8 dígitos)</option>
+            <option value="UPC">UPC-A (11 o 12 dígitos)</option>
+            <option value="ITF">ITF (cantidad par de dígitos)</option>
+          </select>
+        </div>
+        <div class="mb-3">
+          <label for="f-nombre" class="form-label">Nombre <span class="text-body-secondary fw-normal">(opcional)</span></label>
+          <input id="f-nombre" class="form-control" type="text" maxlength="80" autocomplete="off" placeholder="Ej.: Yerba 1 kg, estante B3…">
+          <div class="form-text">Solo para reconocerlo en el historial; no va en el código.</div>
+        </div>
+        <div class="mb-3">
+          <label for="f-valor" class="form-label">Contenido</label>
+          <input id="f-valor" class="form-control" type="text" autocomplete="off" spellcheck="false">
+          <div id="valor-error" class="text-danger small mt-1 d-none"></div>
+          <div class="form-text">En EAN y UPC, si falta el dígito de control se calcula solo.</div>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label for="f-ancho" class="form-label">Ancho de barra (px)</label>
+            <input id="f-ancho" class="form-control" type="number" min="1" max="6" step="1">
+          </div>
+          <div class="col-6">
+            <label for="f-alto" class="form-label">Alto (px)</label>
+            <input id="f-alto" class="form-control" type="number" min="20" max="300" step="10">
+          </div>
+        </div>
+        <div class="form-check">
+          <input id="f-texto" class="form-check-input" type="checkbox">
+          <label for="f-texto" class="form-check-label">Mostrar el texto debajo</label>
+        </div>
+      </div>
+
+      <div class="col-12 col-lg-7">
+        <p id="hint" class="text-body-secondary">Completá el contenido para ver el código.</p>
+        <div id="preview" class="text-center d-none">
+          <canvas id="canvas" class="border rounded"></canvas>
+          <p id="codigo" class="text-body-secondary small text-break font-monospace mt-2 mb-0"></p>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mt-3">
+          <button id="copy" class="btn btn-primary btn-sm" type="button">📋 Copiar imagen</button>
+          <button id="dl-png" class="btn btn-outline-secondary btn-sm" type="button">⬇️ PNG</button>
+          <button id="dl-svg" class="btn btn-outline-secondary btn-sm" type="button">⬇️ SVG</button>
+          <button id="probar" class="btn btn-outline-secondary btn-sm" type="button">📷 Probar en Lector QR</button>
+        </div>
+      </div>
+    </div>
+
+    <section class="mt-4" aria-label="Historial de códigos">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <h2 class="h6 mb-0">🕘 Historial</h2>
+        <button id="history-clear" class="btn btn-outline-danger btn-sm d-none" type="button">Borrar historial</button>
+      </div>
+      <p id="history-empty" class="text-body-secondary small">Todavía no hay códigos guardados. Se guardan solos a medida que los generás.</p>
+      <div id="history-list" class="list-group"></div>
+    </section>
+
+    <section class="card my-4">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Qué dicen los primeros dígitos de un EAN-13?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">El prefijo GS1 del país donde se registró la empresa, no dónde se fabricó el producto: 779 y 778 corresponden a Argentina.</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Para qué sirve el último dígito?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Es de control: se calcula con pesos 3 y 1 alternados sobre los demás y detecta cualquier error en un solo dígito.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿Cuál fue el primer producto escaneado en una caja?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Un paquete de chicles Wrigley's, en un supermercado de Ohio, el 26 de junio de 1974, con un código UPC.</p>
+        </details>
+      </div>
+    </section>
+
+    <div id="notice" class="alert alert-success py-2 alert-flotante d-none" role="status"></div>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.12.3/JsBarcode.all.min.js"
+    integrity="sha512-nMnXAGKzA0wZ4YsriudrdnAKSFYXwdCvSt1Auwz6q7XXtSRoRcMVud13Q1LnQnobA2hRhLtHUv9tbVR5pyStPw=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <script>
+    // __PURE_START__
+    const FORMATOS_GS1 = { EAN13: 13, EAN8: 8, UPC: 12 };
+
+    // Dígito de control GS1: pesos 3,1,3,1… desde la derecha.
+    function digitoControl(digitos) {
+      let suma = 0;
+      for (let i = 0; i < digitos.length; i++) {
+        suma += Number(digitos[digitos.length - 1 - i]) * (i % 2 === 0 ? 3 : 1);
+      }
+      return String((10 - (suma % 10)) % 10);
+    }
+
+    // Devuelve { codigo } listo para JsBarcode o { error } en castellano.
+    function validar(formato, valor) {
+      const v = String(valor || '');
+      if (!v.trim()) return { error: '' };
+      if (formato === 'CODE128') {
+        return /^[\x00-\x7F]+$/.test(v) ? { codigo: v } : { error: 'Code 128 solo acepta caracteres ASCII (sin tildes ni ñ).' };
+      }
+      const d = v.replace(/\s+/g, '');
+      if (!/^\d+$/.test(d)) return { error: 'Solo se admiten dígitos.' };
+      if (formato === 'ITF') {
+        return d.length % 2 === 0 ? { codigo: d } : { error: `ITF necesita una cantidad par de dígitos (tenés ${d.length}).` };
+      }
+      const largo = FORMATOS_GS1[formato];
+      if (d.length === largo - 1) return { codigo: d + digitoControl(d) };
+      if (d.length !== largo) return { error: `Se esperan ${largo - 1} o ${largo} dígitos (tenés ${d.length}).` };
+      const esperado = digitoControl(d.slice(0, -1));
+      return d.endsWith(esperado) ? { codigo: d } : { error: `Dígito de control incorrecto: debería ser ${esperado}.` };
+    }
+    // __PURE_END__
+
+    (() => {
+      const STORAGE_KEY = 'barras';
+      const DEFAULTS = { f: 'CODE128', v: '', n: '', w: 2, h: 100, t: true };
+      const MAX_HISTORY = 50;
+      const SAVE_DELAY = 1500; // pausa de escritura antes de guardar al historial
+      const ETIQUETAS = { CODE128: 'Code 128', EAN13: 'EAN-13', EAN8: 'EAN-8', UPC: 'UPC-A', ITF: 'ITF' };
+      // Medidas típicas de cada uso; el ejemplo solo se carga si el contenido actual no sirve.
+      const PRESETS = {
+        producto: { f: 'EAN13', w: 2, h: 80, t: true, ejemplo: '779123456789' },
+        inventario: { f: 'CODE128', w: 2, h: 60, t: true, ejemplo: 'SKU-0001' },
+        caja: { f: 'ITF', w: 3, h: 120, t: true, ejemplo: '17791234567895' }
+      };
+      const $ = (id) => document.getElementById(id);
+      const fields = { f: $('f-formato'), v: $('f-valor'), n: $('f-nombre'), w: $('f-ancho'), h: $('f-alto'), t: $('f-texto') };
+      const canvas = $('canvas');
+      const botones = ['copy', 'dl-png', 'dl-svg', 'probar'].map($);
+      let svgActual = '';
+
+      const clamp = (n, min, max, def) => (Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : def);
+
+      function limpiar(s) {
+        s = s && typeof s === 'object' ? s : {};
+        return {
+          f: Object.prototype.hasOwnProperty.call({ CODE128: 1, ITF: 1, ...FORMATOS_GS1 }, s.f) ? s.f : DEFAULTS.f,
+          v: typeof s.v === 'string' ? s.v : DEFAULTS.v,
+          w: clamp(Number(s.w), 1, 6, DEFAULTS.w),
+          h: clamp(Number(s.h), 20, 300, DEFAULTS.h),
+          n: typeof s.n === 'string' ? s.n.slice(0, 80) : DEFAULTS.n,
+          t: s.t === undefined ? DEFAULTS.t : s.t === true || s.t === '1'
+        };
+      }
+
+      // Lo guardado es { form, history }.
+      function leerStore() {
+        try {
+          const raw = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+          const history = Array.isArray(raw.history)
+            ? raw.history.filter(e => e && typeof e.id === 'string' && typeof e.codigo === 'string')
+              .map(e => ({ id: e.id, codigo: e.codigo, ts: Number(e.ts) || Date.now(), form: limpiar(e.form) }))
+              .slice(0, MAX_HISTORY)
+            : [];
+          return { form: limpiar(raw.form), history };
+        } catch { return { form: { ...DEFAULTS }, history: [] }; }
+      }
+
+      function escribirStore(form, history) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ form, history })); } catch { /* modo privado */ }
+      }
+
+      function nid() {
+        if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+        return `id-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+      }
+
+      // Prioridad URL > localStorage > defaults; desde URL no se toca lo guardado.
+      const params = new URLSearchParams(window.location.search);
+      let desdeUrl = params.has('v');
+      const inicial = desdeUrl ? limpiar(Object.fromEntries(params)) : leerStore().form;
+
+      function leerForm() {
+        return limpiar({ f: fields.f.value, v: fields.v.value, n: fields.n.value, w: Number(fields.w.value), h: Number(fields.h.value), t: fields.t.checked });
+      }
+
+      function escribirForm(s) {
+        fields.f.value = s.f;
+        fields.v.value = s.v;
+        fields.w.value = s.w;
+        fields.h.value = s.h;
+        fields.n.value = s.n;
+        fields.t.checked = s.t;
+      }
+
+      function opciones(s, formato) {
+        return { format: formato, width: s.w, height: s.h, displayValue: s.t, margin: 10, background: '#ffffff', lineColor: '#000000' };
+      }
+
+      function render() {
+        const s = leerForm();
+        if (!desdeUrl) escribirStore(s, leerStore().history);
+        const r = validar(s.f, s.v);
+        const err = $('valor-error');
+        err.textContent = r.error || '';
+        err.classList.toggle('d-none', !r.error);
+        fields.v.classList.toggle('is-invalid', !!r.error);
+        let ok = !!r.codigo;
+        if (ok) {
+          try {
+            JsBarcode(canvas, r.codigo, opciones(s, s.f));
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            JsBarcode(svg, r.codigo, opciones(s, s.f));
+            svgActual = new XMLSerializer().serializeToString(svg);
+            $('codigo').textContent = r.codigo;
+          } catch {
+            ok = false;
+            err.textContent = 'No se pudo generar el código con ese contenido.';
+            err.classList.remove('d-none');
+          }
+        }
+        $('hint').classList.toggle('d-none', ok);
+        $('preview').classList.toggle('d-none', !ok);
+        botones.forEach(b => { b.disabled = !ok; });
+        if (ok && !desdeUrl) programarGuardado();
+      }
+
+      // Guarda al historial cuando el código lleva un rato estable (no una
+      // entrada por letra). No duplica el último.
+      let historyTimer = null;
+      function programarGuardado() {
+        clearTimeout(historyTimer);
+        historyTimer = setTimeout(guardarEnHistorial, SAVE_DELAY);
+      }
+
+      function guardarEnHistorial() {
+        if (desdeUrl) return;
+        const form = leerForm();
+        const { codigo } = validar(form.f, form.v);
+        if (!codigo) return;
+        const store = leerStore();
+        const nombre = form.n.trim();
+        const top = store.history[0];
+        if (top && top.codigo === codigo && top.form.f === form.f && top.form.n.trim() === nombre) return;
+        // Repetido = mismo formato y contenido (el nombre no cuenta): queda solo el nuevo.
+        store.history = store.history.filter(e => !(e.codigo === codigo && e.form.f === form.f));
+        store.history.unshift({ id: nid(), codigo, ts: Date.now(), form });
+        escribirStore(store.form, store.history.slice(0, MAX_HISTORY));
+        renderHistorial();
+      }
+
+      const escapeHtml = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+      function fmtFecha(ts) {
+        try {
+          return new Date(ts).toLocaleString(undefined, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        } catch { return ''; }
+      }
+
+      function renderHistorial() {
+        const { history } = leerStore();
+        $('history-empty').classList.toggle('d-none', history.length > 0);
+        $('history-clear').classList.toggle('d-none', history.length === 0);
+        $('history-list').innerHTML = history.map(e => {
+          const corto = e.codigo.length > 60 ? e.codigo.slice(0, 60) + '…' : e.codigo;
+          return `<div class="list-group-item d-flex justify-content-between align-items-center gap-2">` +
+            `<button type="button" class="btn btn-link text-start text-decoration-none p-0 flex-grow-1" data-load="${escapeHtml(e.id)}">` +
+            `<span class="badge text-bg-secondary me-1">${escapeHtml(ETIQUETAS[e.form.f])}</span>` +
+            (e.form.n.trim() ? `<span class="text-body fw-semibold text-break">${escapeHtml(e.form.n.trim())}</span><br>` : '') +
+            `<span class="text-body small text-break font-monospace">${escapeHtml(corto)}</span><br>` +
+            `<small class="text-body-secondary">${escapeHtml(fmtFecha(e.ts))}</small>` +
+            `</button>` +
+            `<button type="button" class="btn btn-outline-danger btn-sm flex-shrink-0" data-del="${escapeHtml(e.id)}" aria-label="Borrar código">✕</button>` +
+            `</div>`;
+        }).join('');
+      }
+
+      $('history-list').addEventListener('click', (ev) => {
+        const loadBtn = ev.target.closest('[data-load]');
+        const delBtn = ev.target.closest('[data-del]');
+        if (!loadBtn && !delBtn) return;
+        desdeUrl = false;
+        const store = leerStore();
+        if (loadBtn) {
+          const idx = store.history.findIndex(e => e.id === loadBtn.dataset.load);
+          if (idx < 0) return;
+          const [entrada] = store.history.splice(idx, 1);
+          store.history.unshift(entrada);
+          escribirStore(entrada.form, store.history);
+          escribirForm(entrada.form);
+          history.replaceState(null, '', window.location.pathname);
+          render();
+        } else {
+          escribirStore(store.form, store.history.filter(e => e.id !== delBtn.dataset.del));
+        }
+        renderHistorial();
+      });
+
+      let clearArmada = false, clearTimer;
+      $('history-clear').addEventListener('click', (ev) => {
+        const btn = ev.currentTarget;
+        if (!clearArmada) {
+          clearArmada = true;
+          btn.textContent = '¿Seguro? Tocá de nuevo';
+          clearTimeout(clearTimer);
+          clearTimer = setTimeout(() => { clearArmada = false; btn.textContent = 'Borrar historial'; }, 4000);
+          return;
+        }
+        clearTimeout(clearTimer);
+        clearArmada = false;
+        btn.textContent = 'Borrar historial';
+        desdeUrl = false;
+        escribirStore(leerForm(), []);
+        renderHistorial();
+      });
+
+      document.querySelectorAll('[data-preset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const { ejemplo, ...p } = PRESETS[btn.dataset.preset];
+          const actual = leerForm();
+          desdeUrl = false;
+          escribirForm({ ...actual, ...p, v: validar(p.f, actual.v).codigo ? actual.v : ejemplo });
+          render();
+        });
+      });
+
+      let noticeTimer;
+      function notice(texto, tipo = 'success') {
+        const el = $('notice');
+        el.textContent = texto;
+        el.className = `alert alert-${tipo} py-2 alert-flotante`;
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => el.classList.add('d-none'), 2200);
+      }
+
+      function descargar(blob, nombre) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nombre;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }
+
+      const nombreArchivo = (ext) => `barras-${leerForm().f.toLowerCase()}.${ext}`;
+
+      $('copy').addEventListener('click', () => {
+        if (typeof ClipboardItem === 'undefined') { notice('Tu navegador no permite copiar imágenes', 'warning'); return; }
+        canvas.toBlob((blob) => {
+          if (!blob) { notice('No se pudo copiar', 'warning'); return; }
+          navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+            .then(() => notice('Imagen copiada'))
+            .catch(() => notice('No se pudo copiar', 'warning'));
+        }, 'image/png');
+      });
+
+      $('dl-png').addEventListener('click', () => {
+        canvas.toBlob((blob) => { if (blob) descargar(blob, nombreArchivo('png')); }, 'image/png');
+      });
+
+      $('dl-svg').addEventListener('click', () => {
+        descargar(new Blob([svgActual], { type: 'image/svg+xml' }), nombreArchivo('svg'));
+      });
+
+      // Entrega la imagen a Lector QR por sessionStorage (misma pestaña, se consume al leerla).
+      $('probar').addEventListener('click', () => {
+        try {
+          sessionStorage.setItem('lector-qr:imagen', canvas.toDataURL('image/png'));
+        } catch {
+          notice('No se pudo pasar la imagen; descargala y abrila en Lector QR', 'warning');
+          return;
+        }
+        window.location.href = '../lector-qr/';
+      });
+
+      $('share').addEventListener('click', () => {
+        const s = leerForm();
+        const q = new URLSearchParams({ f: s.f, v: s.v, w: s.w, h: s.h, t: s.t ? '1' : '0' });
+        if (s.n.trim()) q.set('n', s.n.trim());
+        const url = `${window.location.origin}${window.location.pathname}?${q}`;
+        navigator.clipboard.writeText(url)
+          .then(() => notice('Link copiado'))
+          .catch(() => notice('No se pudo copiar el link', 'warning'));
+      });
+
+      const resetBtn = $('reset');
+      let resetArmada = false, resetTimer;
+      function resetDesarmar() { resetArmada = false; resetBtn.textContent = '🗑️ Reiniciar'; resetBtn.classList.remove('btn-danger'); resetBtn.classList.add('btn-outline-secondary'); }
+      resetBtn.addEventListener('click', () => {
+        if (!resetArmada) { resetArmada = true; resetBtn.textContent = '¿Seguro? Tocá de nuevo'; resetBtn.classList.remove('btn-outline-secondary'); resetBtn.classList.add('btn-danger'); clearTimeout(resetTimer); resetTimer = setTimeout(resetDesarmar, 5000); return; }
+        clearTimeout(resetTimer); resetDesarmar();
+        desdeUrl = false;
+        clearTimeout(historyTimer);
+        try { localStorage.removeItem(STORAGE_KEY); } catch {}
+        history.replaceState(null, '', window.location.pathname);
+        escribirForm({ ...DEFAULTS });
+        render();
+        renderHistorial();
+      });
+
+      Object.values(fields).forEach(el => {
+        el.addEventListener('input', () => { desdeUrl = false; render(); });
+        el.addEventListener('change', () => { desdeUrl = false; render(); });
+      });
+
+      if (typeof JsBarcode === 'undefined') {
+        const warn = document.createElement('div');
+        warn.className = 'alert alert-warning py-2';
+        warn.textContent = 'No se pudo cargar JsBarcode: revisá tu conexión y recargá.';
+        document.querySelector('main').prepend(warn);
+        botones.forEach(b => { b.disabled = true; });
+        return;
+      }
+
+      escribirForm(inicial);
+      render();
+      renderHistorial();
+    })();
+  </script>
+
+  <script>
+    // theme toggle: Bootstrap's native data-bs-theme, remembered per browser
+    (() => {
+      const root = document.documentElement;
+      const btn = document.getElementById('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(document.documentElement.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

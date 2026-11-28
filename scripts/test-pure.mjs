@@ -126,6 +126,32 @@ const CASOS = {
     ],
   },
 
+  barras: {
+    exportar: ['digitoControl', 'validar'],
+    pruebas: (t) => [
+      ['digitoControl: EAN-13, EAN-8 y UPC-A', () => {
+        assert.equal(t.digitoControl('400638133393'), '1');
+        assert.equal(t.digitoControl('9638507'), '4');
+        assert.equal(t.digitoControl('03600029145'), '2');
+      }],
+      ['validar: completa o verifica el dígito de control', () => {
+        assert.equal(t.validar('EAN13', '400638133393').codigo, '4006381333931');
+        assert.equal(t.validar('EAN13', '4006 3813 3393 1').codigo, '4006381333931');
+        assert.match(t.validar('EAN13', '4006381333930').error, /debería ser 1/);
+        assert.match(t.validar('EAN8', '123').error, /7 u 8|7 o 8/);
+        assert.equal(t.validar('UPC', '03600029145').codigo, '036000291452');
+      }],
+      ['validar: ITF par, Code 128 ASCII, vacío', () => {
+        assert.equal(t.validar('ITF', '1234').codigo, '1234');
+        assert.match(t.validar('ITF', '123').error, /par/);
+        assert.match(t.validar('ITF', '12a4').error, /dígitos/);
+        assert.equal(t.validar('CODE128', 'Hola-123').codigo, 'Hola-123');
+        assert.match(t.validar('CODE128', 'ñandú').error, /ASCII/);
+        assert.equal(t.validar('CODE128', '  ').error, '');
+      }],
+    ],
+  },
+
   stats: {
     exportar: ['parsearColumna', 'medidas', 'cuantil'],
     pruebas: (t) => [

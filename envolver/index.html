@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%26%23x1f381%3B%3C/text%3E%3C/svg%3E">
+  <title>Envolver</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <style>
+    @media (max-width: 576px) {
+      input { font-size: 16px; }
+    }
+    .esquema svg { width: 100%; height: auto; display: block; }
+    .esquema .papel { fill: var(--bs-warning-bg-subtle); stroke: var(--bs-warning-border-subtle); stroke-width: 1.5; }
+    .esquema.activo .papel { stroke: var(--bs-primary); stroke-width: 3; }
+    .esquema .caja { fill: var(--bs-secondary-bg); stroke: var(--bs-body-color); stroke-width: 1.5; }
+    .resultado-grande { font-size: 1.75rem; font-weight: 600; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+    p.signature { font-size: 0.8em; }
+  </style>
+</head>
+<body>
+
+  <main class="container py-4">
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">🎁 Envolver</h1>
+        <p class="text-body-secondary mb-0">¿Cuánto papel de regalo cortar? Medí la caja y compará métodos.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button id="share" class="btn btn-outline-secondary btn-sm" type="button">🔗 Compartir</button>
+        <button id="reset" class="btn btn-outline-secondary btn-sm" type="button">🗑️ Reiniciar</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+    <hr>
+
+    <div class="row g-4">
+      <div class="col-12 col-lg-4">
+        <h2 class="h6">📦 La caja (cm)</h2>
+        <div class="row g-2 mb-3">
+          <div class="col-4">
+            <label for="f-alto" class="form-label">Alto</label>
+            <input id="f-alto" class="form-control" type="number" min="0" step="0.5" inputmode="decimal">
+          </div>
+          <div class="col-4">
+            <label for="f-ancho" class="form-label">Ancho</label>
+            <input id="f-ancho" class="form-control" type="number" min="0" step="0.5" inputmode="decimal">
+          </div>
+          <div class="col-4">
+            <label for="f-prof" class="form-label">Profundidad</label>
+            <input id="f-prof" class="form-control" type="number" min="0" step="0.5" inputmode="decimal">
+          </div>
+        </div>
+        <div id="dims-error" class="text-danger small mb-3 d-none">Las tres medidas tienen que ser mayores que cero.</div>
+        <div class="mb-3">
+          <label for="f-margen" class="form-label">Margen extra (cm)</label>
+          <input id="f-margen" class="form-control" type="number" min="0" step="0.5" inputmode="decimal">
+          <div class="form-text">Se suma a cada medida del papel, para la cinta y los errores de corte. Con 0 ves el mínimo exacto.</div>
+        </div>
+
+        <span class="form-label d-block" id="metodo-label">Método</span>
+        <div class="d-flex flex-wrap gap-2" role="group" aria-labelledby="metodo-label">
+          <input type="radio" class="btn-check" name="metodo" id="m-convencional" value="convencional">
+          <label class="btn btn-outline-primary btn-sm" for="m-convencional">📦 Convencional</label>
+          <input type="radio" class="btn-check" name="metodo" id="m-japones" value="japones">
+          <label class="btn btn-outline-primary btn-sm" for="m-japones">🎌 Japonés</label>
+          <input type="radio" class="btn-check" name="metodo" id="m-diagonal" value="diagonal">
+          <label class="btn btn-outline-primary btn-sm" for="m-diagonal">🔷 Diagonal</label>
+        </div>
+      </div>
+
+      <div class="col-12 col-lg-8">
+        <div id="sin-datos" class="text-body-secondary d-none">Completá las medidas de la caja para ver el papel necesario.</div>
+        <div id="con-datos">
+          <section class="card mb-3">
+            <div class="card-body">
+              <h2 id="det-titulo" class="h6 mb-1"></h2>
+              <p class="mb-1">Cortá un papel de <span id="det-medidas" class="resultado-grande"></span></p>
+              <p id="det-area" class="text-body-secondary small mb-2"></p>
+              <p id="det-como" class="mb-2"></p>
+              <a id="det-tutorial" class="btn btn-outline-secondary btn-sm" href="#" target="_blank" rel="noopener">📺 Ver cómo se hace</a>
+            </div>
+          </section>
+
+          <div class="row g-2 mb-3" id="esquemas" aria-label="Los tres papeles dibujados a la misma escala"></div>
+
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-1">
+              <thead>
+                <tr><th>Método</th><th>Papel (cm)</th><th class="text-end">Área</th><th class="text-end">vs. el mínimo</th></tr>
+              </thead>
+              <tbody id="tabla"></tbody>
+            </table>
+          </div>
+          <p class="text-body-secondary small">Los papeles están dibujados a la misma escala, con la caja apoyada encima.</p>
+        </div>
+      </div>
+    </div>
+
+    <section class="card my-4">
+      <div class="card-body">
+        <h2 class="h6 mb-3">📐 ¿De dónde salen las cuentas?</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">Convencional</summary>
+          <p class="small text-body-secondary mb-0 mt-1">El papel da una vuelta a la caja (2 × (x + y), el perímetro de una sección) y a lo largo cubre el lado restante más la cara menor de la sección, que se reparte entre las dos puntas al plegarlas. Se prueban las tres formas de acostar la caja y se queda la de menor área.</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">Japonés (caja inclinada 30°)</summary>
+          <p class="small text-body-secondary mb-0 mt-1">La caja se apoya a 30° del borde del papel y se envuelve girándola. Para una caja de lados a, b, c, el papel mínimo es √3 · (b + c) por a/√3 + b + c (Y. Fujimoto, <em>Memoirs of the Faculty of Education, Ehime University</em>, 2016). Se elige el lado a que da menor área.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">Diagonal (cuadrado, puntas al centro)</summary>
+          <p class="small text-body-secondary mb-0 mt-1">La caja va acostada sobre su cara más grande, girada 45° en un papel cuadrado, y las cuatro puntas se juntan arriba. Con el lado mayor L y el menor h, el cuadrado mide √2 · (L + h) de lado (NRICH, Universidad de Cambridge).</p>
+        </details>
+      </div>
+    </section>
+
+    <div id="notice" class="alert alert-success py-2 alert-flotante d-none" role="status"></div>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script>
+    // __PURE_START__
+    const METODOS = ['convencional', 'japones', 'diagonal'];
+
+    // Las tres formas de elegir un lado "eje" y los otros dos.
+    function rotaciones([x, y, z]) {
+      return [[x, y, z], [y, z, x], [z, x, y]];
+    }
+
+    function menorArea(candidatos) {
+      return candidatos.reduce((a, b) => (b.area < a.area - 1e-9 ? b : a));
+    }
+
+    // Papel mínimo (cm) para cada método; null si alguna medida no es positiva.
+    // ancho = medida que rodea la caja (o el lado inclinado), largo = la otra.
+    function calcular(dims, margen) {
+      const d = dims.map(Number);
+      if (d.length !== 3 || d.some(v => !(v > 0))) return null;
+      const m = Math.max(0, Number(margen) || 0);
+      const papel = (ancho, largo, extra) => ({ ancho: ancho + m, largo: largo + m, area: (ancho + m) * (largo + m), ...extra });
+
+      const convencional = menorArea(rotaciones(d).map(([eje, x, y]) =>
+        papel(2 * (x + y), eje + Math.min(x, y), { eje, seccion: [x, y] })));
+
+      const r3 = Math.sqrt(3);
+      const japones = menorArea(rotaciones(d).map(([a, b, c]) =>
+        papel(r3 * (b + c), a / r3 + b + c, { eje: a, seccion: [b, c] })));
+
+      const [mayor, medio, menor] = [...d].sort((p, q) => q - p);
+      const lado = Math.SQRT2 * (mayor + menor);
+      const diagonal = papel(lado, lado, { base: [mayor, medio], alto: menor });
+
+      return { convencional, japones, diagonal };
+    }
+    // __PURE_END__
+
+    (() => {
+      const STORAGE_KEY = 'envolver';
+      const DEFAULTS = { al: 23, an: 15, pr: 3, m: 2, metodo: 'convencional' };
+      const NOMBRES = { convencional: '📦 Convencional', japones: '🎌 Japonés', diagonal: '🔷 Diagonal' };
+      // Un tutorial corto por método (en inglés: no hay uno canónico en castellano).
+      const TUTORIALES = {
+        convencional: 'https://www.wikihow.com/Wrap-a-Present',
+        japones: 'https://www.chopstickchronicles.com/japanese-gift-wrapping/',
+        diagonal: 'https://digitaltrends.com/home/mathematician-katie-steckles-illustrates-perfect-present-wrapping'
+      };
+      const $ = (id) => document.getElementById(id);
+      const fields = { al: $('f-alto'), an: $('f-ancho'), pr: $('f-prof'), m: $('f-margen') };
+      const fmt = (n) => n.toLocaleString('es-AR', { maximumFractionDigits: 1 });
+
+      function limpiar(s) {
+        s = s && typeof s === 'object' ? s : {};
+        const num = (v, def) => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) ? def : Number(v));
+        return {
+          al: num(s.al, DEFAULTS.al),
+          an: num(s.an, DEFAULTS.an),
+          pr: num(s.pr, DEFAULTS.pr),
+          m: Math.max(0, num(s.m, DEFAULTS.m)),
+          metodo: METODOS.includes(s.metodo) ? s.metodo : DEFAULTS.metodo
+        };
+      }
+
+      function leerGuardado() {
+        try { return limpiar(JSON.parse(localStorage.getItem(STORAGE_KEY))); } catch { return { ...DEFAULTS }; }
+      }
+
+      // Prioridad URL > localStorage > defaults; desde URL no se toca lo guardado.
+      const params = new URLSearchParams(window.location.search);
+      let desdeUrl = params.has('al');
+
+      // Lo escrito tal cual (un campo vacío queda vacío, no vuelve al default).
+      function leerForm() {
+        const crudo = {};
+        Object.entries(fields).forEach(([k, el]) => { crudo[k] = el.value === '' ? NaN : Number(el.value); });
+        crudo.metodo = document.querySelector('input[name="metodo"]:checked').value;
+        return crudo;
+      }
+
+      function escribirForm(s) {
+        Object.entries(fields).forEach(([k, el]) => { el.value = s[k]; });
+        $(`m-${s.metodo}`).checked = true;
+      }
+
+      function textoComo(metodo, p) {
+        if (metodo === 'convencional') {
+          return `Acostá la caja con el lado de ${fmt(p.eje)} cm a lo largo del papel y dale una vuelta por las caras de ${fmt(p.seccion[0])} × ${fmt(p.seccion[1])} cm. Cerrá las puntas plegando primero los costados.`;
+        }
+        if (metodo === 'japones') {
+          return `Apoyá la caja a 30° del borde del papel, con el lado de ${fmt(p.eje)} cm en la dirección inclinada, y envolvela girándola sobre sí misma; queda una sola cinta al final.`;
+        }
+        return `Acostá la caja sobre su cara de ${fmt(p.base[0])} × ${fmt(p.base[1])} cm, girada 45° en el centro del papel cuadrado, y llevá las cuatro puntas hasta juntarlas arriba.`;
+      }
+
+      // Cada papel a la misma escala, con la base de la caja encima.
+      function esquema(metodo, p, escala, activo) {
+        const w = p.largo * escala, h = p.ancho * escala;
+        let cw, ch, ang;
+        if (metodo === 'convencional') { cw = p.eje; ch = Math.max(...p.seccion); ang = 0; }
+        else if (metodo === 'japones') { cw = p.eje; ch = Math.max(...p.seccion); ang = -30; }
+        else { cw = p.base[0]; ch = p.base[1]; ang = 45; }
+        cw *= escala; ch *= escala;
+        return `<div class="col-12 col-sm-4"><div class="esquema${activo ? ' activo' : ''}">` +
+          `<svg viewBox="-4 -4 ${w + 8} ${h + 8}" role="img" aria-label="${NOMBRES[metodo]}: ${fmt(p.largo)} × ${fmt(p.ancho)} cm">` +
+          `<rect class="papel" width="${w}" height="${h}" rx="2"/>` +
+          `<rect class="caja" x="${(w - cw) / 2}" y="${(h - ch) / 2}" width="${cw}" height="${ch}" transform="rotate(${ang} ${w / 2} ${h / 2})"/>` +
+          `</svg><div class="small text-center mt-1">${NOMBRES[metodo]}</div></div></div>`;
+      }
+
+      function render() {
+        const s = leerForm();
+        if (!desdeUrl) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch {} }
+        const r = calcular([s.al, s.an, s.pr], s.m);
+        const dimsMal = [s.al, s.an, s.pr].some(v => Number.isFinite(v) && v <= 0);
+        $('dims-error').classList.toggle('d-none', !dimsMal);
+        $('sin-datos').classList.toggle('d-none', !!r);
+        $('con-datos').classList.toggle('d-none', !r);
+        if (!r) return;
+
+        const p = r[s.metodo];
+        $('det-titulo').textContent = NOMBRES[s.metodo];
+        $('det-medidas').textContent = `${fmt(p.largo)} × ${fmt(p.ancho)} cm`;
+        $('det-area').textContent = `${fmt(p.area)} cm² (${fmt(p.area / 10000)} m² de papel)`;
+        $('det-como').textContent = textoComo(s.metodo, p);
+        $('det-tutorial').href = TUTORIALES[s.metodo];
+
+        const maxLado = Math.max(...METODOS.map(k => Math.max(r[k].largo, r[k].ancho)));
+        const escala = 200 / maxLado;
+        $('esquemas').innerHTML = METODOS.map(k => esquema(k, r[k], escala, k === s.metodo)).join('');
+
+        const minimo = Math.min(...METODOS.map(k => r[k].area));
+        $('tabla').innerHTML = METODOS.map(k => {
+          const dif = r[k].area / minimo - 1;
+          return `<tr class="${k === s.metodo ? 'table-active' : ''}">` +
+            `<td>${NOMBRES[k]}</td>` +
+            `<td>${fmt(r[k].largo)} × ${fmt(r[k].ancho)}</td>` +
+            `<td class="text-end">${fmt(r[k].area)} cm²</td>` +
+            `<td class="text-end">${dif < 1e-9 ? '<span class="badge text-bg-success">🏆 el mínimo</span>' : `+${fmt(dif * 100)}%`}</td></tr>`;
+        }).join('');
+      }
+
+      let noticeTimer;
+      function notice(texto, tipo = 'success') {
+        const el = $('notice');
+        el.textContent = texto;
+        el.className = `alert alert-${tipo} py-2 alert-flotante`;
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => el.classList.add('d-none'), 2200);
+      }
+
+      $('share').addEventListener('click', () => {
+        const s = limpiar(leerForm());
+        const q = new URLSearchParams({ al: s.al, an: s.an, pr: s.pr, m: s.m, metodo: s.metodo });
+        navigator.clipboard.writeText(`${window.location.origin}${window.location.pathname}?${q}`)
+          .then(() => notice('Link copiado'))
+          .catch(() => notice('No se pudo copiar el link', 'warning'));
+      });
+
+      const resetBtn = $('reset');
+      let resetArmada = false, resetTimer;
+      function resetDesarmar() { resetArmada = false; resetBtn.textContent = '🗑️ Reiniciar'; resetBtn.classList.remove('btn-danger'); resetBtn.classList.add('btn-outline-secondary'); }
+      resetBtn.addEventListener('click', () => {
+        if (!resetArmada) { resetArmada = true; resetBtn.textContent = '¿Seguro? Tocá de nuevo'; resetBtn.classList.remove('btn-outline-secondary'); resetBtn.classList.add('btn-danger'); clearTimeout(resetTimer); resetTimer = setTimeout(resetDesarmar, 5000); return; }
+        clearTimeout(resetTimer); resetDesarmar();
+        desdeUrl = false;
+        try { localStorage.removeItem(STORAGE_KEY); } catch {}
+        history.replaceState(null, '', window.location.pathname);
+        escribirForm({ ...DEFAULTS });
+        render();
+      });
+
+      document.querySelectorAll('input').forEach(el => {
+        el.addEventListener('input', () => { desdeUrl = false; render(); });
+      });
+
+      escribirForm(desdeUrl ? limpiar(Object.fromEntries(params)) : leerGuardado());
+      render();
+    })();
+  </script>
+
+  <script>
+    // theme toggle: Bootstrap's native data-bs-theme, remembered per browser
+    (() => {
+      const root = document.documentElement;
+      const btn = document.getElementById('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(document.documentElement.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

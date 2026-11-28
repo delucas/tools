@@ -83,6 +83,42 @@ const CASOS = {
     ],
   },
 
+  envolver: {
+    exportar: ['calcular'],
+    pruebas: (t) => {
+      const cerca = (a, b) => assert.ok(Math.abs(a - b) < 0.01, `${a} ≠ ${b}`);
+      return [
+        ['calcular: caja 30×20×5 sin margen', () => {
+          const r = t.calcular([30, 20, 5], 0);
+          cerca(r.convencional.area, 1750);
+          cerca(r.japones.ancho, Math.sqrt(3) * 25);
+          cerca(r.japones.largo, 30 / Math.sqrt(3) + 25);
+          assert.equal(r.japones.eje, 30);
+          cerca(r.diagonal.largo, Math.SQRT2 * 35);
+          assert.deepEqual(plano(r.diagonal.base), [30, 20]);
+        }],
+        ['calcular: cubo, diagonal = convencional (NRICH: 2a√2)', () => {
+          const r = t.calcular([10, 10, 10], 0);
+          cerca(r.convencional.ancho, 40);
+          cerca(r.convencional.largo, 20);
+          cerca(r.diagonal.largo, 20 * Math.SQRT2);
+          cerca(r.diagonal.area, r.convencional.area);
+        }],
+        ['calcular: el margen se suma a cada medida', () => {
+          const r = t.calcular([30, 20, 5], 2);
+          cerca(r.convencional.ancho, 52);
+          cerca(r.convencional.largo, 37);
+          cerca(r.diagonal.area, (Math.SQRT2 * 35 + 2) ** 2);
+        }],
+        ['calcular: medidas inválidas', () => {
+          assert.equal(t.calcular([0, 1, 1], 0), null);
+          assert.equal(t.calcular([NaN, 1, 1], 0), null);
+          assert.equal(t.calcular(['', 1, 1], 0), null);
+        }],
+      ];
+    },
+  },
+
   moneda: {
     exportar: ['randInt', 'resultadoMoneda'],
     pruebas: (t) => [

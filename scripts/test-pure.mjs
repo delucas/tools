@@ -252,6 +252,30 @@ const CASOS = {
     ],
   },
 
+  'taller-pdf': {
+    exportar: ['parsearRango', 'trozos'],
+    pruebas: (t) => [
+      ['parsearRango: sueltas, tramos y abiertos', () => {
+        assert.deepEqual(plano(t.parsearRango('1-3, 8, 10-', 12)), [0, 1, 2, 7, 9, 10, 11]);
+        assert.deepEqual(plano(t.parsearRango('-2', 5)), [0, 1]);
+        assert.deepEqual(plano(t.parsearRango('3,1,3', 5)), [0, 2]);
+        assert.deepEqual(plano(t.parsearRango('', 5)), []);
+      }],
+      ['parsearRango: inválidos', () => {
+        assert.equal(t.parsearRango('0', 5), null);
+        assert.equal(t.parsearRango('6', 5), null);
+        assert.equal(t.parsearRango('4-2', 5), null);
+        assert.equal(t.parsearRango('a', 5), null);
+        assert.equal(t.parsearRango('-', 5), null);
+      }],
+      ['trozos: tramos de n', () => {
+        assert.deepEqual(plano(t.trozos([1, 2, 3, 4, 5], 2)), [[1, 2], [3, 4], [5]]);
+        assert.deepEqual(plano(t.trozos([1, 2], 0)), [[1], [2]]);
+        assert.deepEqual(plano(t.trozos([], 3)), []);
+      }],
+    ],
+  },
+
   tabletop: {
     exportar: [
       'normalize', 'parseDelimited', 'guessSep', 'parseMarkdown', 'parseAscii',

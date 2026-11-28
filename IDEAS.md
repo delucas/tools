@@ -28,8 +28,6 @@ No veo un hueco crítico: el catálogo ya es muy ancho y muchas herramientas son
 Las más evidentes
 1. Tester de expresiones regulares
 Texto y datos tiene textwrangler (operaciones por línea), delta (diff), tabletop (tablas) y csv-a-grafico (gráficos), pero nada que busque o reemplace con un patrón. Un regex tester con resaltado en vivo, grupos, reemplazo $1, flags y "mandar el resultado a TextWrangler" complementa directamente a textwrangler, delta y hasta docfactory. Es vanilla puro y corto.
-2. Conversor/editor de imágenes
-image-inspector es solo lectura: mira, hashea y muestra EXIF, pero no convierte nada. escaner-pdf recorta fotos de hojas, pero no es un editor general. Falta lo básico: redimensionar, recortar, rotar, convertir entre PNG/JPEG/WebP y comprimir. Sería el complemento natural de image-inspector y de escaner-pdf.
 Segundo orden (más "feature" que herramienta nueva)
 - Correlación/regresión: Stats describe una columna; falta un modo de dos columnas (o una herramienta aparte) con Pearson, recta y diagnóstico.
 - Graficador y=f(x): calculadora evalúa expresiones pero no grafica; un ploter con zoom y export PNG/SVG la completaría.
@@ -46,4 +44,4 @@ Puentes baratos que no necesitan herramienta nueva
 - gsd → "guardar lista como plantilla en Checksmith" (hoy el puente va solo en un sentido).
 - apacalypse y docfactory → "abrir en MarkPress".
 - between → "crear cuenta atrás en Tick" desde una fecha.
-Mi orden si hay que elegir: Regex → Conversor de imágenes. Regex es la que más "grita" por el estado actual del catálogo.
+Mi orden si hay que elegir: Regex. Regex es la que más "grita" por el estado actual del catálogo.

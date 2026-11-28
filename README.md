@@ -61,6 +61,7 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`stats`](./stats) | 📈 Stats: describí una columna numérica con medidas, outliers, histograma y caja. |
 | [`envolver`](./envolver) | 🎁 Envolver: cuánto papel de regalo cortar para una caja, comparando los métodos convencional, japonés y diagonal. |
 | [`taller-pdf`](./taller-pdf) | 📑 Taller PDF: uní, dividí, extraé, reordená y rotá páginas de PDF, todo en el navegador. |
+| [`retoque`](./retoque) | ✂️ Retoque: recortá, rotá, redimensioná y convertí imágenes a PNG, JPEG o WebP, viendo cuánto pesan. |
 | [`n-muestra`](./n-muestra) | n?: calculá cuántas observaciones necesita tu estudio, para proporciones y medias. |
 | [`p-value`](./p-value) | Inferencia rápida: p-value, valores críticos y decisión sobre H₀. |
 | [`test-ab`](./test-ab) | A/B: compará dos grupos con diferencia, intervalo, efecto y prueba t. |

@@ -188,6 +188,31 @@ const CASOS = {
     ],
   },
 
+  retoque: {
+    exportar: ['medidasSalida', 'fmtBytes'],
+    pruebas: (t) => [
+      ['medidasSalida: sin campo escrito sigue al recorte', () => {
+        assert.deepEqual(plano(t.medidasSalida(1920, 1080, '800', '800', true, null)), { ancho: 1920, alto: 1080 });
+      }],
+      ['medidasSalida: con proporción manda el último campo escrito', () => {
+        assert.deepEqual(plano(t.medidasSalida(1920, 1080, '1280', '999', true, 'ancho')), { ancho: 1280, alto: 720 });
+        assert.deepEqual(plano(t.medidasSalida(1920, 1080, '999', '540', true, 'alto')), { ancho: 960, alto: 540 });
+      }],
+      ['medidasSalida: sin proporción valen los dos', () => {
+        assert.deepEqual(plano(t.medidasSalida(1920, 1080, '1000', '1000', false, 'alto')), { ancho: 1000, alto: 1000 });
+        assert.deepEqual(plano(t.medidasSalida(1920, 1080, '1000', '', false, 'ancho')), { ancho: 1000, alto: 1080 });
+      }],
+      ['medidasSalida: nunca da 0', () => {
+        assert.deepEqual(plano(t.medidasSalida(4000, 10, '100', '', true, 'ancho')), { ancho: 100, alto: 1 });
+      }],
+      ['fmtBytes', () => {
+        assert.equal(t.fmtBytes(500), '500 B');
+        assert.equal(t.fmtBytes(2048), '2 KB');
+        assert.equal(t.fmtBytes(1572864), '1,5 MB');
+      }],
+    ],
+  },
+
   stats: {
     exportar: ['parsearColumna', 'medidas', 'cuantil'],
     pruebas: (t) => [

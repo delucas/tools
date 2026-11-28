@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%26%23x2702%3B%3C/text%3E%3C/svg%3E">
+  <title>Retoque</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.css" rel="stylesheet"
+    integrity="sha512-UtLOu9C7NuThQhuXXrGwx9Jb/z9zPQJctuAgNUBK3Z6kkSYT9wJ+2+dh6klS+TDBCV9kNPBbAxbVD+vCcfGPaA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <style>
+    #dropzone { cursor: pointer; border-style: dashed !important; }
+    #dropzone.dragging { border-color: var(--bs-primary) !important; background: var(--bs-primary-bg-subtle); }
+    #lienzo { height: min(60vh, 520px); background: var(--bs-tertiary-bg); border-radius: 0.375rem; overflow: hidden; }
+    #lienzo img { display: block; max-width: 100%; }
+    @media (max-width: 576px) {
+      input, select { font-size: 16px; }
+    }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+    p.signature { font-size: 0.8em; }
+  </style>
+</head>
+<body>
+
+  <main class="container py-4">
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">✂️ Retoque</h1>
+        <p class="text-body-secondary mb-0">Recortá, rotá, redimensioná y convertí imágenes a PNG, JPEG o WebP.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button id="reset" class="btn btn-outline-secondary btn-sm" type="button">🗑️ Reiniciar</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+    <hr>
+
+    <div id="dropzone" class="border rounded p-4 text-center text-body-secondary mb-3" role="button" tabindex="0">
+      Arrastrá una imagen acá, tocá para elegirla o pegala con Ctrl+V
+    </div>
+    <input id="file-input" class="d-none" type="file" accept="image/*">
+    <div id="error" class="alert alert-warning py-2 d-none" role="alert"></div>
+
+    <section id="editor" class="row g-4 d-none">
+      <div class="col-12 col-lg-8">
+        <div id="lienzo" class="mb-2"><img id="imagen" alt="Imagen a editar"></div>
+        <div class="d-flex flex-wrap gap-2 mb-2">
+          <button class="btn btn-outline-secondary btn-sm" type="button" data-accion="rotar-izq" aria-label="Rotar a la izquierda">↺ 90°</button>
+          <button class="btn btn-outline-secondary btn-sm" type="button" data-accion="rotar-der" aria-label="Rotar a la derecha">↻ 90°</button>
+          <button class="btn btn-outline-secondary btn-sm" type="button" data-accion="espejo-h">⇋ Espejo</button>
+          <button class="btn btn-outline-secondary btn-sm" type="button" data-accion="espejo-v">⇵ Voltear</button>
+          <button class="btn btn-outline-secondary btn-sm" type="button" data-accion="deshacer">↩️ Sin cambios</button>
+        </div>
+        <span class="form-label small d-block mb-1" id="aspecto-label">Proporción del recorte</span>
+        <div class="d-flex flex-wrap gap-2" role="group" aria-labelledby="aspecto-label">
+          <input type="radio" class="btn-check" name="aspecto" id="asp-libre" value="libre">
+          <label class="btn btn-outline-primary btn-sm" for="asp-libre">Libre</label>
+          <input type="radio" class="btn-check" name="aspecto" id="asp-1" value="1">
+          <label class="btn btn-outline-primary btn-sm" for="asp-1">1:1</label>
+          <input type="radio" class="btn-check" name="aspecto" id="asp-43" value="1.3333333333">
+          <label class="btn btn-outline-primary btn-sm" for="asp-43">4:3</label>
+          <input type="radio" class="btn-check" name="aspecto" id="asp-32" value="1.5">
+          <label class="btn btn-outline-primary btn-sm" for="asp-32">3:2</label>
+          <input type="radio" class="btn-check" name="aspecto" id="asp-169" value="1.7777777778">
+          <label class="btn btn-outline-primary btn-sm" for="asp-169">16:9</label>
+        </div>
+      </div>
+
+      <div class="col-12 col-lg-4">
+        <h2 class="h6">📐 Tamaño de salida (px)</h2>
+        <div class="d-flex flex-wrap gap-1 mb-2" aria-label="Tamaños frecuentes">
+          <button class="btn btn-outline-secondary btn-sm rounded-pill" type="button" data-tam="1920x1080">1920×1080 · Full HD</button>
+          <button class="btn btn-outline-secondary btn-sm rounded-pill" type="button" data-tam="1280x720">1280×720 · HD</button>
+          <button class="btn btn-outline-secondary btn-sm rounded-pill" type="button" data-tam="1080x1920">1080×1920 · Historia</button>
+          <button class="btn btn-outline-secondary btn-sm rounded-pill" type="button" data-tam="1080x1080">1080×1080 · Post</button>
+          <button class="btn btn-outline-secondary btn-sm rounded-pill" type="button" data-tam="1200x630">1200×630 · Link</button>
+        </div>
+        <div class="row g-2 mb-1">
+          <div class="col-6">
+            <label for="f-ancho" class="form-label small mb-1">Ancho</label>
+            <input id="f-ancho" class="form-control" type="number" min="1" step="1" inputmode="numeric">
+          </div>
+          <div class="col-6">
+            <label for="f-alto" class="form-label small mb-1">Alto</label>
+            <input id="f-alto" class="form-control" type="number" min="1" step="1" inputmode="numeric">
+          </div>
+        </div>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+          <div class="form-check mb-0">
+            <input id="f-bloquear" class="form-check-input" type="checkbox" checked>
+            <label for="f-bloquear" class="form-check-label small">Mantener proporción</label>
+          </div>
+          <button id="usar-recorte" class="btn btn-link btn-sm p-0" type="button">↺ Tamaño del recorte</button>
+        </div>
+        <p id="escala" class="small mb-1"></p>
+        <p id="estira" class="small text-warning-emphasis mb-1 d-none">⚠️ Cambia la proporción: la imagen se va a estirar.</p>
+        <div class="form-text mb-3">El cuadro elige qué parte de la imagen se usa; estas medidas, a cuántos píxeles se escala esa parte. Si movés el cuadro, se respeta la medida que escribiste.</div>
+
+        <h2 class="h6">💾 Formato</h2>
+        <select id="f-formato" class="form-select mb-2" aria-label="Formato de salida">
+          <option value="image/png">PNG (sin pérdida, con transparencia)</option>
+          <option value="image/jpeg">JPEG (fotos, más liviano)</option>
+          <option value="image/webp">WebP (lo más liviano)</option>
+        </select>
+        <div id="calidad-box" class="mb-2">
+          <label for="f-calidad" class="form-label small mb-1">Calidad: <span id="calidad-valor"></span>%</label>
+          <input id="f-calidad" class="form-range" type="range" min="10" max="100" step="1">
+        </div>
+        <div id="fondo-box" class="d-flex align-items-center gap-2 mb-3">
+          <input id="f-fondo" class="form-control form-control-color" type="color" aria-label="Color de fondo">
+          <label for="f-fondo" class="small">Fondo para las zonas transparentes (JPEG no las admite)</label>
+        </div>
+
+        <div class="card mb-2">
+          <div class="card-body">
+            <p id="res-medidas" class="mb-1 fw-semibold"></p>
+            <p id="res-peso" class="small text-body-secondary mb-2"></p>
+            <div class="small text-body-secondary mb-1">Peso: original vs. resultado</div>
+            <div class="progress mb-1" role="img" aria-label="Peso original" style="height: 0.6rem;"><div id="bar-orig" class="progress-bar bg-secondary"></div></div>
+            <div class="progress" role="img" aria-label="Peso del resultado" style="height: 0.6rem;"><div id="bar-res" class="progress-bar"></div></div>
+          </div>
+        </div>
+        <button id="descargar" class="btn btn-primary w-100" type="button">⬇️ Descargar</button>
+        <p class="text-body-secondary small mt-2 mb-0">Al guardar se descartan los metadatos EXIF (cámara, fecha y ubicación GPS). Para verlos antes, usá <a href="../image-inspector/">Image Inspector</a>.</p>
+      </div>
+    </section>
+
+    <section class="card my-4">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Por qué existe el PNG?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Por una patente: el GIF usaba compresión LZW, patentada por Unisys, que empezó a cobrar licencias en 1994. El PNG nació en 1996 como reemplazo libre.</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Qué significa JPEG?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Joint Photographic Experts Group, el comité que lo estandarizó en 1992. Descarta detalles que el ojo casi no nota, por eso cada vez que se vuelve a guardar pierde un poco más.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿De dónde salió el WebP?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Google lo presentó en 2010, basado en el códec de video VP8. Admite compresión con y sin pérdida, y transparencia.</p>
+        </details>
+      </div>
+    </section>
+
+    <div id="notice" class="alert alert-success py-2 alert-flotante d-none" role="status"></div>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"
+    integrity="sha512-JyCZjCOZoyeQZSd5+YEAcFgz2fowJ1F1hyJOXgtKu4llIa0KneLcidn5bwfutiehUTiOuK87A986BZJMko0eWQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <script>
+    // __PURE_START__
+    // Medidas finales del recorte cw×ch. `ultimo` es el campo que escribió la
+    // persona ('ancho' | 'alto'); null = seguir al recorte. Con proporción, manda
+    // el último campo escrito y el otro se deduce; sin proporción, valen los dos.
+    function medidasSalida(cw, ch, ancho, alto, bloquear, ultimo) {
+      const a = Number(ancho) > 0 ? Number(ancho) : cw;
+      const h = Number(alto) > 0 ? Number(alto) : ch;
+      let w = cw, y = ch;
+      if (ultimo && bloquear) {
+        if (ultimo === 'ancho') { w = a; y = a * ch / cw; } else { y = h; w = h * cw / ch; }
+      } else if (ultimo) { w = a; y = h; }
+      return { ancho: Math.max(1, Math.round(w)), alto: Math.max(1, Math.round(y)) };
+    }
+
+    function fmtBytes(n) {
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+      return `${(n / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
+    }
+    // __PURE_END__
+
+    (() => {
+      const STORAGE_KEY = 'retoque';
+      const DEFAULTS = { formato: 'image/jpeg', calidad: 85, aspecto: 'libre', fondo: '#ffffff' };
+      const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+      const $ = (id) => document.getElementById(id);
+      const img = $('imagen');
+      const f = { formato: $('f-formato'), calidad: $('f-calidad'), bloquear: $('f-bloquear'), fondo: $('f-fondo'), ancho: $('f-ancho'), alto: $('f-alto') };
+      let cropper = null, original = null, urlActual = null, resultado = null, timer = null;
+      let ultimo = null; // campo de tamaño que escribió la persona; null = sigue al recorte
+
+      // El navegador puede no saber codificar WebP (Safari viejo): se ofrece solo si funciona.
+      const c = document.createElement('canvas');
+      c.width = c.height = 1;
+      if (!c.toDataURL('image/webp').startsWith('data:image/webp')) f.formato.querySelector('[value="image/webp"]').disabled = true;
+
+      function limpiar(s) {
+        s = s && typeof s === 'object' ? s : {};
+        const calidad = Number(s.calidad);
+        return {
+          formato: EXT[s.formato] && !f.formato.querySelector(`[value="${s.formato}"]`).disabled ? s.formato : DEFAULTS.formato,
+          calidad: calidad >= 10 && calidad <= 100 ? Math.round(calidad) : DEFAULTS.calidad,
+          aspecto: document.querySelector(`input[name="aspecto"][value="${CSS.escape(String(s.aspecto))}"]`) ? s.aspecto : DEFAULTS.aspecto,
+          fondo: /^#[0-9a-f]{6}$/i.test(s.fondo) ? s.fondo : DEFAULTS.fondo
+        };
+      }
+
+      function leerOpciones() {
+        return limpiar({
+          formato: f.formato.value, calidad: f.calidad.value, fondo: f.fondo.value,
+          aspecto: aspectoElegido()
+        });
+      }
+
+      function escribirOpciones(s) {
+        f.formato.value = s.formato;
+        f.calidad.value = s.calidad;
+        f.fondo.value = s.fondo;
+        document.querySelector(`input[name="aspecto"][value="${s.aspecto}"]`).checked = true;
+      }
+
+      function guardarOpciones() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(leerOpciones())); } catch { /* modo privado */ }
+      }
+
+      let opcionesIniciales;
+      try { opcionesIniciales = limpiar(JSON.parse(localStorage.getItem(STORAGE_KEY))); } catch { opcionesIniciales = { ...DEFAULTS }; }
+      escribirOpciones(opcionesIniciales);
+
+      let noticeTimer;
+      function notice(texto, tipo = 'success') {
+        const el = $('notice');
+        el.textContent = texto;
+        el.className = `alert alert-${tipo} py-2 alert-flotante`;
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => el.classList.add('d-none'), 2500);
+      }
+
+      function mostrarError(texto) {
+        $('error').textContent = texto;
+        $('error').classList.toggle('d-none', !texto);
+      }
+
+      // Un tamaño frecuente puede fijar una proporción sin botón propio (9:16, 1200×630).
+      function aspectoElegido() {
+        return (document.querySelector('input[name="aspecto"]:checked') || { value: 'libre' }).value;
+      }
+
+      function aspectoNum() {
+        const v = aspectoElegido();
+        return v === 'libre' ? NaN : Number(v);
+      }
+
+      function actualizarControles() {
+        const s = leerOpciones();
+        $('calidad-valor').textContent = s.calidad;
+        $('calidad-box').classList.toggle('d-none', s.formato === 'image/png');
+        $('fondo-box').classList.toggle('d-none', s.formato !== 'image/jpeg');
+      }
+
+      // Re-codifica con una pausa corta: arrastrar el recorte dispara muchos eventos.
+      function programar() {
+        clearTimeout(timer);
+        timer = setTimeout(generar, 250);
+      }
+
+      // Sincroniza los campos y el resumen al instante (sin esperar a codificar).
+      // Nunca pisa el campo que la persona está escribiendo.
+      function actualizarMedidas() {
+        // Sin redondear para la proporción (así 1920×1080 da 1080 justo, no 1079).
+        const d = cropper.getData();
+        const cw = Math.max(1, Math.round(d.width)), ch = Math.max(1, Math.round(d.height));
+        const bloquear = f.bloquear.checked;
+        const m = ultimo
+          ? medidasSalida(Math.max(1, d.width), Math.max(1, d.height), f.ancho.value, f.alto.value, bloquear, ultimo)
+          : { ancho: cw, alto: ch };
+        if (ultimo !== 'ancho') f.ancho.value = m.ancho;
+        if (ultimo !== 'alto') f.alto.value = m.alto;
+        const pct = Math.round((m.ancho / cw) * 100);
+        $('escala').textContent = `Recorte de ${cw} × ${ch} px → salida de ${m.ancho} × ${m.alto} px` +
+          (ultimo ? ` (${pct}%)` : ' (tamaño real)');
+        $('estira').classList.toggle('d-none', Math.abs((m.ancho / m.alto) / (cw / ch) - 1) < 0.01);
+        return m;
+      }
+
+      function generar() {
+        if (!cropper) return;
+        const s = leerOpciones();
+        const m = actualizarMedidas();
+        const canvas = cropper.getCroppedCanvas({
+          width: m.ancho, height: m.alto, imageSmoothingQuality: 'high',
+          fillColor: s.formato === 'image/jpeg' ? s.fondo : 'transparent'
+        });
+        if (!canvas) return;
+        canvas.toBlob((blob) => {
+          if (!blob) { mostrarError('El navegador no pudo generar la imagen (¿demasiado grande?).'); return; }
+          mostrarError('');
+          resultado = { blob, ...m, formato: s.formato };
+          const dif = blob.size / original.size - 1;
+          $('res-medidas').textContent = `${m.ancho} × ${m.alto} px · ${EXT[s.formato].toUpperCase()}`;
+          $('res-peso').textContent = `${fmtBytes(blob.size)} (original: ${fmtBytes(original.size)}, ${dif <= 0 ? '' : '+'}${Math.round(dif * 100)}%)`;
+          const max = Math.max(blob.size, original.size);
+          $('bar-orig').style.width = `${(original.size / max) * 100}%`;
+          $('bar-res').style.width = `${(blob.size / max) * 100}%`;
+          $('bar-res').classList.toggle('bg-danger', dif > 0);
+          $('bar-res').classList.toggle('bg-success', dif <= 0);
+        }, s.formato, s.calidad / 100);
+      }
+
+      function cargar(file) {
+        if (!file || !file.type.startsWith('image/')) { mostrarError('Eso no parece una imagen.'); return; }
+        if (typeof Cropper === 'undefined') { mostrarError('No se pudo cargar Cropper.js: revisá tu conexión y recargá.'); return; }
+        mostrarError('');
+        original = file;
+        if (urlActual) URL.revokeObjectURL(urlActual);
+        urlActual = URL.createObjectURL(file);
+        ultimo = null;
+        f.bloquear.checked = true; // cada imagen arranca manteniendo la proporción
+        if (cropper) cropper.destroy();
+        img.onload = () => {
+          img.onload = null;
+          $('editor').classList.remove('d-none');
+          cropper = new Cropper(img, {
+            viewMode: 1,
+            autoCropArea: 1,
+            checkOrientation: false, // el navegador ya aplica la orientación EXIF al dibujar
+            aspectRatio: aspectoNum(),
+            ready: programar,
+            crop: programar
+          });
+        };
+        img.onerror = () => mostrarError('El navegador no puede abrir esa imagen (¿HEIC?). Probá exportarla como JPEG o PNG.');
+        img.src = urlActual;
+      }
+
+      document.querySelectorAll('[data-accion]').forEach(btn => btn.addEventListener('click', () => {
+        if (!cropper) return;
+        const d = cropper.getData();
+        ({
+          'rotar-izq': () => cropper.rotate(-90),
+          'rotar-der': () => cropper.rotate(90),
+          'espejo-h': () => cropper.scaleX(-d.scaleX || -1),
+          'espejo-v': () => cropper.scaleY(-d.scaleY || -1),
+          deshacer: () => cropper.reset()
+        })[btn.dataset.accion]();
+        programar();
+      }));
+
+      document.querySelectorAll('input[name="aspecto"]').forEach(el => el.addEventListener('change', () => {
+        guardarOpciones();
+        if (cropper) cropper.setAspectRatio(aspectoNum());
+      }));
+
+      f.bloquear.addEventListener('change', () => { if (cropper) actualizarMedidas(); });
+      // Tamaño frecuente: fija la proporción del cuadro y la salida exacta, sin estirar.
+      document.querySelectorAll('[data-tam]').forEach(btn => btn.addEventListener('click', () => {
+        if (!cropper) return;
+        const [w, h] = btn.dataset.tam.split('x').map(Number);
+        document.querySelectorAll('input[name="aspecto"]').forEach(r => { r.checked = Math.abs(Number(r.value) - w / h) < 0.001; });
+        cropper.setAspectRatio(w / h);
+        f.bloquear.checked = true;
+        f.ancho.value = w;
+        ultimo = 'ancho';
+        actualizarMedidas();
+        programar();
+      }));
+      $('usar-recorte').addEventListener('click', () => {
+        ultimo = null;
+        if (cropper) { actualizarMedidas(); programar(); }
+      });
+      [f.formato, f.calidad, f.bloquear, f.fondo].forEach(el => el.addEventListener('input', () => {
+        guardarOpciones();
+        actualizarControles();
+        programar();
+      }));
+      [['ancho', f.ancho], ['alto', f.alto]].forEach(([campo, el]) => el.addEventListener('input', () => {
+        ultimo = Number(el.value) > 0 ? campo : null; // borrar el campo vuelve a seguir al recorte
+        if (!cropper) return;
+        actualizarMedidas();
+        programar();
+      }));
+
+      $('descargar').addEventListener('click', () => {
+        if (!resultado) return;
+        const base = original.name.replace(/\.[^.]+$/, '') || 'imagen';
+        const url = URL.createObjectURL(resultado.blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${base}-${resultado.ancho}x${resultado.alto}.${EXT[resultado.formato]}`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        notice('Imagen descargada');
+      });
+
+      const dropzone = $('dropzone');
+      const fileInput = $('file-input');
+      dropzone.addEventListener('click', () => fileInput.click());
+      dropzone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+      });
+      ['dragenter', 'dragover'].forEach(ev => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add('dragging'); }));
+      ['dragleave', 'drop'].forEach(ev => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove('dragging'); }));
+      dropzone.addEventListener('drop', (e) => cargar(e.dataTransfer?.files?.[0]));
+      fileInput.addEventListener('change', () => { cargar(fileInput.files[0]); fileInput.value = ''; });
+      document.addEventListener('paste', (e) => {
+        const file = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith('image/'));
+        if (file) cargar(file);
+      });
+
+      const resetBtn = $('reset');
+      let resetArmada = false, resetTimer;
+      function resetDesarmar() { resetArmada = false; resetBtn.textContent = '🗑️ Reiniciar'; resetBtn.classList.remove('btn-danger'); resetBtn.classList.add('btn-outline-secondary'); }
+      resetBtn.addEventListener('click', () => {
+        if (!resetArmada) { resetArmada = true; resetBtn.textContent = '¿Seguro? Tocá de nuevo'; resetBtn.classList.remove('btn-outline-secondary'); resetBtn.classList.add('btn-danger'); clearTimeout(resetTimer); resetTimer = setTimeout(resetDesarmar, 5000); return; }
+        clearTimeout(resetTimer); resetDesarmar();
+        clearTimeout(timer);
+        if (cropper) { cropper.destroy(); cropper = null; }
+        if (urlActual) { URL.revokeObjectURL(urlActual); urlActual = null; }
+        img.removeAttribute('src');
+        original = resultado = null;
+        try { localStorage.removeItem(STORAGE_KEY); } catch {}
+        escribirOpciones({ ...DEFAULTS });
+        f.bloquear.checked = true;
+        actualizarControles();
+        mostrarError('');
+        $('editor').classList.add('d-none');
+      });
+
+      actualizarControles();
+    })();
+  </script>
+
+  <script>
+    // theme toggle: Bootstrap's native data-bs-theme, remembered per browser
+    (() => {
+      const root = document.documentElement;
+      const btn = document.getElementById('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(document.documentElement.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

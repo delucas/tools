@@ -4,9 +4,16 @@ Próximas herramientas a armar.
 
 -
 
+## Pospuesto en Taller PDF y Cuadernillo
+
+- Taller PDF: atajos de teclado (Supr quita las elegidas, Ctrl+A elige todas).
+- Cuadernillo: confirmar con la impresora real (documento de prueba) que los ajustes de girar e invertir dorsos alcanzan.
+- Cuadernillo, si se pide: marcas de doblez y corte, corrección del desplazamiento del doblez (creep) para cuadernillos gruesos, y más de 2 páginas por cara.
+- Descartado a propósito: deshacer en Taller PDF (complica el estado) e insertar páginas en blanco (poco uso).
+
 ## Sinergias entre herramientas (para madurar, no hacer ahora)
 
-Integraciones que ya existen: `checksmith → gsd` (`?addList=`), `vcard → qrlabs`, `lector-qr → qrlabs`, `barras → lector-qr`.
+Integraciones que ya existen: `checksmith → gsd` (`?addList=`), `vcard → qrlabs`, `lector-qr → qrlabs`, `barras → lector-qr`, `taller-pdf → cuadernillo`.
 
 Flujos que combinan bien:
 

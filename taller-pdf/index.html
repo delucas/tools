@@ -68,8 +68,9 @@
       <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
         <button id="sel-todo" class="btn btn-outline-secondary btn-sm" type="button">☑️ Todas</button>
         <button id="sel-nada" class="btn btn-outline-secondary btn-sm" type="button">⬜ Ninguna</button>
+        <button id="sel-invertir" class="btn btn-outline-secondary btn-sm" type="button">🔄 Invertir selección</button>
         <div class="input-group input-group-sm" style="max-width: 16rem;">
-          <input id="rango" class="form-control" type="text" placeholder="1-3, 8, 10-" aria-label="Rango de páginas">
+          <input id="rango" class="form-control" type="text" placeholder="1-3, 8, 10-, pares" aria-label="Rango de páginas">
           <button id="sel-rango" class="btn btn-outline-secondary" type="button">Elegir</button>
         </div>
       </div>
@@ -81,6 +82,8 @@
         <button id="al-fondo" class="btn btn-outline-secondary btn-sm" type="button">⏭️ Al fondo</button>
         <button id="extraer" class="btn btn-outline-primary btn-sm" type="button">⬇️ Extraer elegidas</button>
         <button id="invertir" class="btn btn-outline-secondary btn-sm ms-sm-auto" type="button">🔃 Invertir orden</button>
+        <button id="intercalar" class="btn btn-outline-secondary btn-sm" type="button" title="Para frentes y dorsos escaneados por separado: 1, n, 2, n-1…">🔀 Intercalar</button>
+        <button id="orden-original" class="btn btn-outline-secondary btn-sm" type="button" title="Vuelve al orden en que se cargaron las páginas">↩️ Orden original</button>
       </div>
 
       <div id="grilla" class="row g-2 mb-3"></div>
@@ -99,7 +102,7 @@
           </div>
         </div>
       </div>
-      <p class="text-body-secondary small mt-2">Arrastrá las miniaturas para reordenar. Dividir descarga varios archivos: el navegador puede pedirte permiso la primera vez.</p>
+      <p class="text-body-secondary small mt-2">Arrastrá las miniaturas para reordenar. Shift+clic en una casilla marca o desmarca todo el tramo desde la anterior. Dividir descarga varios archivos: el navegador puede pedirte permiso la primera vez.</p>
     </section>
 
     <div class="alert alert-info py-2 small mt-3" role="note">
@@ -156,12 +159,16 @@
 
   <script>
     // __PURE_START__
-    // "1-3, 8, 10-" -> índices 0-based ordenados y sin repetir; null si algo no cierra.
+    // "1-3, 8, 10-, pares" -> índices 0-based ordenados y sin repetir; null si algo no cierra.
     function parsearRango(texto, total) {
       const elegidos = new Set();
       for (const parte of String(texto || '').split(',')) {
-        const p = parte.trim();
+        const p = parte.trim().toLowerCase();
         if (!p) continue;
+        if (p === 'pares' || p === 'impares') { // pares = 2, 4, 6…
+          for (let i = p === 'pares' ? 1 : 0; i < total; i += 2) elegidos.add(i);
+          continue;
+        }
         const m = p.match(/^(\d*)\s*-\s*(\d*)$/);
         let desde, hasta;
         if (m && (m[1] || m[2])) {
@@ -184,6 +191,14 @@
       const salida = [];
       for (let i = 0; i < lista.length; i += t) salida.push(lista.slice(i, i + t));
       return salida;
+    }
+
+    // Frentes y dorsos escaneados por separado: la primera mitad son los frentes y la
+    // segunda los dorsos al revés (se dio vuelta la pila) -> 1, n, 2, n-1…
+    function intercalar(lista) {
+      const mitad = Math.ceil(lista.length / 2);
+      const frentes = lista.slice(0, mitad), dorsos = lista.slice(mitad).reverse();
+      return frentes.flatMap((f, i) => i < dorsos.length ? [f, dorsos[i]] : [f]);
     }
     // __PURE_END__
 
@@ -374,10 +389,20 @@
       });
 
       // Acciones sobre cada miniatura.
+      let ultimaTocada = null; // para Shift+clic
       grilla.addEventListener('click', (e) => {
         const card = e.target.closest('.pagina');
         if (!card) return;
         const p = paginas.find(x => x.id === Number(card.dataset.id));
+        if (e.target.matches('input[type=checkbox]')) {
+          const desde = paginas.indexOf(ultimaTocada);
+          if (e.shiftKey && desde !== -1) {
+            const hasta = paginas.indexOf(p);
+            paginas.slice(Math.min(desde, hasta), Math.max(desde, hasta) + 1).forEach(x => { x.sel = e.target.checked; });
+          }
+          ultimaTocada = p;
+          return; // el 'change' marca esta y redibuja
+        }
         if (e.target.closest('[data-ver]')) { abrirVista(paginas.indexOf(p)); return; }
         if (e.target.closest('[data-rotar]')) p.rot = (p.rot + 90) % 360;
         else if (e.target.closest('[data-quitar]')) { card.remove(); paginas = paginas.filter(x => x !== p); }
@@ -393,6 +418,7 @@
 
       $('sel-todo').addEventListener('click', () => { paginas.forEach(p => { p.sel = true; }); render(); });
       $('sel-nada').addEventListener('click', () => { paginas.forEach(p => { p.sel = false; }); render(); });
+      $('sel-invertir').addEventListener('click', () => { paginas.forEach(p => { p.sel = !p.sel; }); render(); });
       $('sel-rango').addEventListener('click', () => {
         const indices = parsearRango($('rango').value, paginas.length);
         $('rango').classList.toggle('is-invalid', !indices);
@@ -412,6 +438,9 @@
       $('al-frente').addEventListener('click', () => moverElegidas(true));
       $('al-fondo').addEventListener('click', () => moverElegidas(false));
       $('invertir').addEventListener('click', () => { paginas.reverse(); render(); });
+      $('intercalar').addEventListener('click', () => { paginas = intercalar(paginas); render(); });
+      // Los ids se asignan en orden de carga.
+      $('orden-original').addEventListener('click', () => { paginas.sort((a, b) => a.id - b.id); render(); });
       $('borrar-sel').addEventListener('click', () => {
         paginas.filter(p => p.sel).forEach(p => p.card.remove());
         paginas = paginas.filter(p => !p.sel);

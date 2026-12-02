@@ -278,13 +278,15 @@ const CASOS = {
   },
 
   'taller-pdf': {
-    exportar: ['parsearRango', 'trozos'],
+    exportar: ['parsearRango', 'trozos', 'intercalar'],
     pruebas: (t) => [
       ['parsearRango: sueltas, tramos y abiertos', () => {
         assert.deepEqual(plano(t.parsearRango('1-3, 8, 10-', 12)), [0, 1, 2, 7, 9, 10, 11]);
         assert.deepEqual(plano(t.parsearRango('-2', 5)), [0, 1]);
         assert.deepEqual(plano(t.parsearRango('3,1,3', 5)), [0, 2]);
         assert.deepEqual(plano(t.parsearRango('', 5)), []);
+        assert.deepEqual(plano(t.parsearRango('pares', 5)), [1, 3]);
+        assert.deepEqual(plano(t.parsearRango('Impares, 2', 5)), [0, 1, 2, 4]);
       }],
       ['parsearRango: inválidos', () => {
         assert.equal(t.parsearRango('0', 5), null);
@@ -297,6 +299,11 @@ const CASOS = {
         assert.deepEqual(plano(t.trozos([1, 2, 3, 4, 5], 2)), [[1, 2], [3, 4], [5]]);
         assert.deepEqual(plano(t.trozos([1, 2], 0)), [[1], [2]]);
         assert.deepEqual(plano(t.trozos([], 3)), []);
+      }],
+      ['intercalar: frentes y dorsos al revés', () => {
+        assert.deepEqual(plano(t.intercalar([1, 3, 5, 6, 4, 2])), [1, 2, 3, 4, 5, 6]);
+        assert.deepEqual(plano(t.intercalar([1, 3, 5, 4, 2])), [1, 2, 3, 4, 5]);
+        assert.deepEqual(plano(t.intercalar([])), []);
       }],
     ],
   },

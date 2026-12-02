@@ -277,6 +277,45 @@ const CASOS = {
     ],
   },
 
+  cuadernillo: {
+    exportar: ['imponer', 'caras', 'ubicar'],
+    pruebas: (t) => [
+      ['imponer: un cuadernillo de 2 hojas', () => {
+        assert.deepEqual(plano(t.imponer(8, 2)), [
+          { cuadernillo: 0, frente: [7, 0], dorso: [1, 6] },
+          { cuadernillo: 0, frente: [5, 2], dorso: [3, 4] },
+        ]);
+      }],
+      ['imponer: el último cuadernillo es más corto y lleva los blancos', () => {
+        const h = t.imponer(10, 2); // 8 + 2 páginas -> 2 hojas + 1 hoja
+        assert.equal(h.length, 3);
+        assert.deepEqual(plano(h[2]), { cuadernillo: 1, frente: [null, 8], dorso: [9, null] });
+        assert.deepEqual(plano(t.imponer(0, 4)), []);
+      }],
+      ['imponer: cada página aparece una sola vez', () => {
+        const h = t.imponer(37, 5);
+        const usadas = h.flatMap(x => [...x.frente, ...x.dorso]).filter(p => p !== null).sort((a, b) => a - b);
+        assert.deepEqual(plano(usadas), Array.from({ length: 37 }, (_, i) => i));
+      }],
+      ['caras: doble faz, giro y pasadas a mano', () => {
+        const h = t.imponer(4, 1);
+        assert.deepEqual(plano(t.caras(h).todas), [{ paginas: [3, 0], giro: 0 }, { paginas: [1, 2], giro: 0 }]);
+        assert.deepEqual(plano(t.caras(h, { girar: true }).todas[1]), { paginas: [2, 1], giro: 180 });
+        const m = t.caras(t.imponer(8, 1), { modo: 'manual', invertir: true });
+        assert.deepEqual(plano(m.frentes.map(c => c.paginas)), [[3, 0], [7, 4]]);
+        assert.deepEqual(plano(m.dorsos.map(c => c.paginas)), [[5, 6], [1, 2]]);
+      }],
+      ['ubicar: centra y gira según /Rotate', () => {
+        const caja = { x: 0, y: 0, width: 100, height: 200 };
+        assert.deepEqual(plano(t.ubicar(100, 200, 0, caja)), { x: 0, y: 0, width: 100, height: 200, angulo: 0 });
+        // apaisada girada 90°: queda parada y llena la caja
+        assert.deepEqual(plano(t.ubicar(200, 100, 90, caja)), { x: 0, y: 200, width: 200, height: 100, angulo: -90 });
+        assert.deepEqual(plano(t.ubicar(100, 200, 180, caja)), { x: 100, y: 200, width: 100, height: 200, angulo: -180 });
+        assert.deepEqual(plano(t.ubicar(200, 100, 270, caja)), { x: 100, y: 0, width: 200, height: 100, angulo: -270 });
+      }],
+    ],
+  },
+
   'taller-pdf': {
     exportar: ['parsearRango', 'trozos', 'intercalar'],
     pruebas: (t) => [

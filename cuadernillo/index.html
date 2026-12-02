@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%26%23x1f4d6%3B%3C/text%3E%3C/svg%3E">
+  <title>Cuadernillo</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <style>
+    #dropzone { cursor: pointer; border-style: dashed !important; }
+    #dropzone.dragging { border-color: var(--bs-primary) !important; background: var(--bs-primary-bg-subtle); }
+    .hoja { display: flex; width: 4.5rem; aspect-ratio: 1.414; border: 1px solid var(--bs-border-color); border-radius: 0.2rem; background: var(--bs-body-bg); font-size: 0.8rem; }
+    .hoja span { flex: 1; display: flex; align-items: center; justify-content: center; }
+    .hoja span + span { border-left: 1px dashed var(--bs-border-color); }
+    .hoja .blanca { color: var(--bs-secondary-color); }
+    @media (max-width: 576px) {
+      input, select { font-size: 16px; }
+    }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+    p.signature { font-size: 0.8em; }
+  </style>
+</head>
+<body>
+
+  <main class="container py-4" style="max-width: 900px;">
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">📖 Cuadernillo</h1>
+        <p class="text-body-secondary mb-0">Convertí un PDF en cuadernillos para imprimir, doblar y encuadernar.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button id="reset" class="btn btn-outline-secondary btn-sm" type="button">🗑️ Reiniciar</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+    <hr>
+
+    <div id="dropzone" class="border rounded p-4 text-center text-body-secondary mb-2" role="button" tabindex="0">
+      Arrastrá un PDF acá o tocá para elegirlo. Si querés unir, quitar o reordenar páginas, hacelo antes en <a href="../taller-pdf/">Taller PDF</a>.
+    </div>
+    <input id="file-input" class="d-none" type="file" accept="application/pdf,.pdf">
+    <p class="small text-body-secondary mb-3">
+      ¿Es la primera vez con tu impresora?
+      <button id="prueba" class="btn btn-link btn-sm p-0 align-baseline" type="button">🧪 Usá un documento de prueba</button>
+      de 8 páginas numeradas: imprimilo, doblalo y fijate que se lea del 1 al 8 al derecho.
+    </p>
+    <div id="errores" class="alert alert-warning py-2 d-none" role="alert"></div>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-12 col-sm-6">
+            <label for="hojas" class="form-label small mb-1">Hojas por cuadernillo</label>
+            <input id="hojas" class="form-control" type="number" min="1" max="50" step="1">
+            <div id="hojas-ayuda" class="form-text"></div>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label for="papel" class="form-label small mb-1">Papel</label>
+            <select id="papel" class="form-select">
+              <option value="a4">A4 (cada página queda A5)</option>
+              <option value="carta">Carta (cada página queda media carta)</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <span class="form-label small d-block mb-1">Tu impresora</span>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="modo" id="modo-manual" value="manual">
+              <label class="form-check-label" for="modo-manual">Imprime de un solo lado: doy vuelta la pila a mano</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="modo" id="modo-doble" value="doble">
+              <label class="form-check-label" for="modo-doble">Imprime doble faz sola</label>
+            </div>
+          </div>
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="girar">
+              <label class="form-check-label" for="girar">Girar los dorsos 180°</label>
+              <div id="girar-ayuda" class="form-text mt-0"></div>
+            </div>
+            <div id="invertir-fila" class="form-check">
+              <input class="form-check-input" type="checkbox" id="invertir">
+              <label class="form-check-label" for="invertir">Dorsos en orden inverso</label>
+              <div class="form-text mt-0">Si en la prueba los dorsos quedan cruzados entre hojas (la hoja 1 con el dorso de la 2).</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="salida" class="d-none">
+      <p id="resumen" class="fw-semibold mb-2"></p>
+
+      <div id="pasos-doble" class="mb-3">
+        <button id="bajar-doble" class="btn btn-primary" type="button">⬇️ Descargar cuadernillo</button>
+        <p class="small text-body-secondary mt-2 mb-0">Imprimilo a doble faz, sin ajustar al tamaño de la hoja. Después separá cada cuadernillo, doblalo al medio y apilalos en orden.</p>
+      </div>
+
+      <ol id="pasos-manual" class="mb-3 ps-3">
+        <li class="mb-2">
+          <button id="bajar-frentes" class="btn btn-primary btn-sm" type="button">⬇️ Pasada 1: frentes</button>
+          <div class="small text-body-secondary">Imprimilo sin ajustar al tamaño de la hoja.</div>
+        </li>
+        <li class="mb-2">
+          <span class="small">Sin cambiar el orden, volvé a poner la pila en la bandeja para imprimir del otro lado.</span>
+        </li>
+        <li class="mb-2">
+          <button id="bajar-dorsos" class="btn btn-primary btn-sm" type="button">⬇️ Pasada 2: dorsos</button>
+        </li>
+        <li><span class="small">Separá cada cuadernillo, doblalo al medio y apilalos en orden.</span></li>
+      </ol>
+
+      <h2 class="h6">Cómo quedan las hojas</h2>
+      <p class="small text-body-secondary">Cada hoja de papel, con su frente arriba y su dorso abajo. Los números son páginas del PDF; «·» es una página en blanco.</p>
+      <div id="vista" class="mb-3"></div>
+    </section>
+
+    <div class="alert alert-info py-2 small" role="note">
+      Las páginas en blanco que hagan falta para completar múltiplos de 4 van al final. Con cuadernillos de 4 a 6 hojas el doblado queda prolijo; con más, las hojas de adentro asoman en el borde.
+    </div>
+
+    <section class="card my-4">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Por qué siempre múltiplos de 4?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Porque cada hoja doblada al medio da 4 páginas: dos de cada lado. Por eso los libros cosidos tienen una cantidad de páginas múltiplo de 4, y muchas veces de 16 o 32.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿Cómo se llama esto en una imprenta?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Imposición: ubicar las páginas en el pliego para que, después de doblar y cortar, queden en orden. Cada bloquecito doblado se llama pliego o signatura.</p>
+        </details>
+      </div>
+    </section>
+
+    <div id="notice" class="alert alert-success py-2 alert-flotante d-none" role="status"></div>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"
+    integrity="sha512-z8IYLHO8bTgFqj+yrPyIJnzBDf7DDhWwiEsk4sY+Oe6J2M+WQequeGS7qioI5vT6rXgVRb4K1UVQC5ER7MKzKQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <script>
+    // __PURE_START__
+    // Hojas de papel para `total` páginas, en cuadernillos de `hojas` hojas.
+    // Cada cara es [izquierda, derecha] con índices 0-based, o null si va en blanco.
+    // El último cuadernillo puede tener menos hojas; los blancos van al final.
+    function imponer(total, hojas) {
+      const k = Math.max(1, Math.floor(Number(hojas)) || 1);
+      const salida = [];
+      for (let inicio = 0, c = 0; inicio < total; inicio += 4 * k, c++) {
+        const m = Math.ceil(Math.min(4 * k, total - inicio) / 4) * 4; // páginas de este cuadernillo
+        const pag = (i) => (inicio + i < total ? inicio + i : null);
+        for (let i = 0; i < m / 4; i++) {
+          salida.push({
+            cuadernillo: c,
+            frente: [pag(m - 1 - 2 * i), pag(2 * i)],
+            dorso: [pag(2 * i + 1), pag(m - 2 - 2 * i)],
+          });
+        }
+      }
+      return salida;
+    }
+
+    // Caras en orden de impresión: { paginas: [izq, der], giro: 0|180 }.
+    // Girar la hoja 180° cruza los lados y da vuelta cada página.
+    function caras(hojas, { modo = 'doble', girar = false, invertir = false } = {}) {
+      const frente = (h) => ({ paginas: h.frente, giro: 0 });
+      const dorso = (h) => (girar ? { paginas: [h.dorso[1], h.dorso[0]], giro: 180 } : { paginas: h.dorso, giro: 0 });
+      if (modo === 'doble') return { todas: hojas.flatMap(h => [frente(h), dorso(h)]) };
+      const dorsos = hojas.map(dorso);
+      if (invertir) dorsos.reverse();
+      return { frentes: hojas.map(frente), dorsos };
+    }
+
+    // Dónde dibujar una página de w×h girada `rot`° (horario, como /Rotate) para que
+    // entre centrada en la caja. Devuelve los parámetros de drawPage de pdf-lib,
+    // que gira antihorario alrededor de (x, y).
+    function ubicar(w, h, rot, caja) {
+      const r = ((rot % 360) + 360) % 360;
+      const acostada = r === 90 || r === 270;
+      const [vw, vh] = acostada ? [h, w] : [w, h];
+      const s = Math.min(caja.width / vw, caja.height / vh);
+      const [sw, sh] = [w * s, h * s];
+      const x = caja.x + (caja.width - vw * s) / 2;
+      const y = caja.y + (caja.height - vh * s) / 2;
+      const origen = { 0: [x, y], 90: [x, y + sw], 180: [x + sw, y + sh], 270: [x + sh, y] }[r];
+      return { x: origen[0], y: origen[1], width: sw, height: sh, angulo: -r };
+    }
+    // __PURE_END__
+
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      const CLAVE = 'cuadernillo';
+      const PAPELES = { a4: [841.89, 595.28], carta: [792, 612] }; // apaisado, en puntos
+      const DEFAULTS = { hojas: 4, papel: 'a4', modo: 'manual', girar: false, invertir: false };
+      const LIBS_OK = typeof PDFLib !== 'undefined';
+      let doc = null; // { nombre, bytes, total }
+
+      let opciones = { ...DEFAULTS };
+      try { opciones = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(CLAVE) || '{}') }; } catch { /* sin estado */ }
+      const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(opciones)); } catch { /* modo privado */ } };
+
+      let noticeTimer;
+      function notice(texto, tipo = 'success') {
+        const el = $('notice');
+        el.textContent = texto;
+        el.className = `alert alert-${tipo} py-2 alert-flotante`;
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => el.classList.add('d-none'), 2500);
+      }
+      function mostrarError(texto) {
+        $('errores').textContent = texto;
+        $('errores').classList.toggle('d-none', !texto);
+      }
+
+      function pintarOpciones() {
+        $('hojas').value = opciones.hojas;
+        $('papel').value = opciones.papel;
+        $(`modo-${opciones.modo}`).checked = true;
+        $('girar').checked = opciones.girar;
+        $('invertir').checked = opciones.invertir;
+      }
+
+      const caraHtml = (cara) => `<div class="hoja">${cara.map(p =>
+        p === null ? '<span class="blanca">·</span>' : `<span>${p + 1}</span>`).join('')}</div>`;
+
+      function render() {
+        const k = Math.max(1, Math.floor(opciones.hojas) || 1);
+        const manual = opciones.modo === 'manual';
+        $('hojas-ayuda').textContent = `= ${4 * k} páginas por cuadernillo`;
+        $('girar-ayuda').textContent = manual
+          ? 'Si en la prueba los dorsos salen cabeza abajo: depende de cómo vuelve a entrar la pila.'
+          : 'Si tu impresora da vuelta la hoja por el lado largo (los dorsos salen cabeza abajo).';
+        $('invertir-fila').classList.toggle('d-none', !manual);
+        $('pasos-doble').classList.toggle('d-none', manual);
+        $('pasos-manual').classList.toggle('d-none', !manual);
+        $('salida').classList.toggle('d-none', !doc);
+        if (!doc) return;
+
+        const hojas = imponer(doc.total, k);
+        const n = hojas.length ? hojas[hojas.length - 1].cuadernillo + 1 : 0;
+        const blancas = hojas.length * 4 - doc.total;
+        $('resumen').textContent = `${doc.nombre}: ${doc.total} páginas → ${n} ${n === 1 ? 'cuadernillo' : 'cuadernillos'} · ` +
+          `${hojas.length} ${hojas.length === 1 ? 'hoja' : 'hojas'} de papel` +
+          (blancas ? ` · ${blancas} ${blancas === 1 ? 'página' : 'páginas'} en blanco al final` : '');
+
+        // Cada hoja como queda en la mano, sin el giro ni el orden de impresión.
+        const porCuadernillo = [];
+        hojas.forEach(h => {
+          (porCuadernillo[h.cuadernillo] ||= []).push(
+            `<div class="d-flex flex-column gap-1">${caraHtml(h.frente)}${caraHtml(h.dorso)}</div>`);
+        });
+        $('vista').innerHTML = porCuadernillo.map((hs, i) =>
+          `<div class="mb-2"><div class="small text-body-secondary mb-1">Cuadernillo ${i + 1}</div>` +
+          `<div class="d-flex flex-wrap gap-2">${hs.join('')}</div></div>`).join('');
+      }
+
+      // Una página de salida por cara, con dos páginas del original lado a lado.
+      async function armar(lista) {
+        const { PDFDocument, degrees } = PDFLib;
+        const origen = await PDFDocument.load(doc.bytes);
+        const salida = await PDFDocument.create();
+        const paginas = origen.getPages();
+        const cajas = paginas.map(p => {
+          const b = p.getCropBox();
+          return { left: b.x, bottom: b.y, right: b.x + b.width, top: b.y + b.height };
+        });
+        const incrustadas = await salida.embedPages(paginas, cajas);
+        const [W, H] = PAPELES[opciones.papel] || PAPELES.a4;
+        for (const cara of lista) {
+          const hoja = salida.addPage([W, H]);
+          cara.paginas.forEach((i, lado) => {
+            if (i === null) return;
+            const e = incrustadas[i];
+            const rot = paginas[i].getRotation().angle + cara.giro;
+            const u = ubicar(e.width, e.height, rot, { x: lado * W / 2, y: 0, width: W / 2, height: H });
+            hoja.drawPage(e, { x: u.x, y: u.y, width: u.width, height: u.height, rotate: degrees(u.angulo) });
+          });
+        }
+        return salida.save();
+      }
+
+      function descargar(bytes, nombre) {
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nombre;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }
+
+      async function bajar(btn, cual, sufijo) {
+        const original = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Armando…';
+        try {
+          const c = caras(imponer(doc.total, opciones.hojas), opciones);
+          descargar(await armar(c[cual]), `${doc.nombre.replace(/\.pdf$/i, '')}-${sufijo}.pdf`);
+        } catch {
+          notice('No se pudo armar el PDF', 'danger');
+        }
+        btn.textContent = original;
+        btn.disabled = false;
+      }
+      $('bajar-doble').addEventListener('click', (e) => bajar(e.currentTarget, 'todas', 'cuadernillo'));
+      $('bajar-frentes').addEventListener('click', (e) => bajar(e.currentTarget, 'frentes', '1-frentes'));
+      $('bajar-dorsos').addEventListener('click', (e) => bajar(e.currentTarget, 'dorsos', '2-dorsos'));
+
+      async function cargar(nombre, bytes) {
+        mostrarError('');
+        try {
+          const pdf = await PDFLib.PDFDocument.load(bytes);
+          doc = { nombre, bytes, total: pdf.getPageCount() };
+        } catch (e) {
+          doc = null;
+          mostrarError(/encrypt/i.test(String(e && e.message))
+            ? `${nombre} tiene contraseña: quitásela antes.`
+            : `No se pudo leer ${nombre}.`);
+        }
+        render();
+      }
+
+      // 8 páginas A5 con el número grande y una flecha hacia arriba.
+      async function documentoPrueba() {
+        const { PDFDocument, StandardFonts, rgb } = PDFLib;
+        const pdf = await PDFDocument.create();
+        const fuente = await pdf.embedFont(StandardFonts.HelveticaBold);
+        for (let i = 1; i <= 8; i++) {
+          const p = pdf.addPage([419.53, 595.28]);
+          const texto = String(i);
+          p.drawText(texto, { x: (419.53 - fuente.widthOfTextAtSize(texto, 200)) / 2, y: 230, size: 200, font: fuente });
+          p.drawText('ARRIBA', { x: (419.53 - fuente.widthOfTextAtSize('ARRIBA', 24)) / 2, y: 540, size: 24, font: fuente, color: rgb(0.4, 0.4, 0.4) });
+          p.drawLine({ start: { x: 209.76, y: 440 }, end: { x: 209.76, y: 525 }, thickness: 6, color: rgb(0.4, 0.4, 0.4) });
+        }
+        return pdf.save();
+      }
+      $('prueba').addEventListener('click', async () => {
+        if (!LIBS_OK) return;
+        await cargar('prueba.pdf', await documentoPrueba());
+        notice('Documento de prueba cargado');
+      });
+
+      // Opciones.
+      $('hojas').addEventListener('input', () => {
+        const v = Math.floor(Number($('hojas').value));
+        if (v >= 1 && v <= 50) { opciones.hojas = v; guardar(); render(); }
+      });
+      $('papel').addEventListener('change', () => { opciones.papel = $('papel').value; guardar(); render(); });
+      document.querySelectorAll('input[name=modo]').forEach(r => r.addEventListener('change', () => {
+        opciones.modo = r.value; guardar(); render();
+      }));
+      ['girar', 'invertir'].forEach(id => $(id).addEventListener('change', () => {
+        opciones[id] = $(id).checked; guardar(); render();
+      }));
+
+      const dropzone = $('dropzone');
+      const fileInput = $('file-input');
+      async function elegir(archivos) {
+        const f = archivos[0];
+        if (!f) return;
+        if (archivos.length > 1) notice('Uso solo el primero: para unir varios, pasá antes por Taller PDF', 'warning');
+        cargar(f.name, new Uint8Array(await f.arrayBuffer()));
+      }
+      dropzone.addEventListener('click', (e) => { if (!e.target.closest('a')) fileInput.click(); });
+      dropzone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+      });
+      ['dragenter', 'dragover'].forEach(ev => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add('dragging'); }));
+      ['dragleave', 'drop'].forEach(ev => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove('dragging'); }));
+      dropzone.addEventListener('drop', (e) => elegir(e.dataTransfer?.files || []));
+      fileInput.addEventListener('change', () => { elegir(fileInput.files); fileInput.value = ''; });
+
+      const resetBtn = $('reset');
+      let resetArmada = false, resetTimer;
+      function resetDesarmar() { resetArmada = false; resetBtn.textContent = '🗑️ Reiniciar'; resetBtn.classList.remove('btn-danger'); resetBtn.classList.add('btn-outline-secondary'); }
+      resetBtn.addEventListener('click', () => {
+        if (!resetArmada) { resetArmada = true; resetBtn.textContent = '¿Seguro? Tocá de nuevo'; resetBtn.classList.remove('btn-outline-secondary'); resetBtn.classList.add('btn-danger'); clearTimeout(resetTimer); resetTimer = setTimeout(resetDesarmar, 5000); return; }
+        clearTimeout(resetTimer); resetDesarmar();
+        try { localStorage.removeItem(CLAVE); } catch { /* modo privado */ }
+        opciones = { ...DEFAULTS };
+        doc = null;
+        mostrarError('');
+        pintarOpciones();
+        render();
+      });
+
+      pintarOpciones();
+      render();
+      if (!LIBS_OK) {
+        mostrarError('No se pudo cargar pdf-lib: revisá tu conexión y recargá.');
+        dropzone.classList.add('d-none');
+      }
+    })();
+  </script>
+
+  <script>
+    // theme toggle: Bootstrap's native data-bs-theme, remembered per browser
+    (() => {
+      const root = document.documentElement;
+      const btn = document.getElementById('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(document.documentElement.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

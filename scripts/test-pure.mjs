@@ -316,6 +316,51 @@ const CASOS = {
     ],
   },
 
+  hornallas: {
+    exportar: ['aSegundos', 'fmt', 'restante', 'avance', 'recordar', 'cargarEstado'],
+    pruebas: (t) => [
+      ['aSegundos: suma, redondea, topea y rechaza negativos', () => {
+        assert.equal(t.aSegundos(10, 30), 630);
+        assert.equal(t.aSegundos('', ''), 0);
+        assert.equal(t.aSegundos(-1, 30), 0);
+        assert.equal(t.aSegundos(99999, 0), 24 * 3600);
+      }],
+      ['fmt: m:ss, h:mm:ss y pasado de tiempo', () => {
+        assert.equal(t.fmt(0), '0:00');
+        assert.equal(t.fmt(59.2), '1:00');
+        assert.equal(t.fmt(3725), '1:02:05');
+        assert.equal(t.fmt(-45.7), '-0:45');
+      }],
+      ['restante y avance según el estado', () => {
+        const corriendo = { estado: 'corriendo', finAt: 10000, total: 20, restante: 20 };
+        assert.equal(t.restante(corriendo, 5000), 5);
+        assert.equal(t.avance(corriendo, 5000), 0.75);
+        assert.equal(t.restante({ ...corriendo, estado: 'terminado' }, 12000), -2);
+        assert.equal(t.avance({ ...corriendo, estado: 'terminado' }, 12000), 1);
+        assert.equal(t.restante({ estado: 'pausado', restante: 7 }, 99999), 7);
+      }],
+      ['recordar: sin duplicados, el último primero, con tope', () => {
+        let r = t.recordar([], 'Fideos', 540);
+        r = t.recordar(r, 'Arroz', 1080);
+        r = t.recordar(r, 'fideos', 540);
+        assert.deepEqual(plano(r), [{ nombre: 'fideos', base: 540 }, { nombre: 'Arroz', base: 1080 }]);
+        assert.equal(t.recordar(r, 'Fideos', 600).length, 3);
+        assert.equal(t.recordar(Array.from({ length: 8 }, (_, i) => ({ nombre: `x${i}`, base: 60 })), 'y', 60).length, 8);
+      }],
+      ['cargarEstado: vence lo que terminó con la página cerrada y descarta basura', () => {
+        const e = t.cargarEstado({ timers: [
+          { id: 'a', nombre: 'Huevo', base: 360, estado: 'corriendo', finAt: 1000 },
+          { id: 'b', nombre: 'Pan', base: 60, estado: 'corriendo', finAt: 9000 },
+          { id: 'c', nombre: 'Malo', base: 0, estado: 'listo' },
+          null,
+        ], recientes: [{ nombre: 'Huevo', base: 360 }, 'x'] }, 5000);
+        assert.deepEqual(plano(e.timers.map(x => [x.id, x.estado])), [['a', 'terminado'], ['b', 'corriendo']]);
+        assert.equal(e.recientes.length, 1);
+        assert.deepEqual(plano(t.cargarEstado(null, 0)), { timers: [], recientes: [] });
+      }],
+    ],
+  },
+
   'taller-pdf': {
     exportar: ['parsearRango', 'trozos', 'intercalar'],
     pruebas: (t) => [

@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%91%B9%3C/text%3E%3C/svg%3E">
+  <title>Regexorcista — Regex para pros</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.5.42/vue.global.prod.min.js"
+    integrity="sha512-PREsKi18CyKMgwXMJWtvkzinqjiN0znVfDovmVadp7pKiUpyNGtq7bD2fKElDBmdfH4DGJz8pmAdgihN8NZ8TQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.1/chart.umd.min.js"
+    integrity="sha512-WoViKhKD4qI2WruSZqv9+kvM4WfFhUMQCLN4QlDTt5aU56fLQy2gYoxWIqlEnXqJy/+Ac5q/hk1oWfqnMDhwMA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <style>
+    [v-cloak] { display: none; }
+    .mono { font-family: var(--bs-font-monospace); }
+    .resaltado { white-space: pre-wrap; word-break: break-word; max-height: 50vh; overflow: auto; }
+    .resaltado mark { padding: 0; color: inherit; border-radius: 2px; }
+    .resaltado mark.m0 { background: rgba(var(--bs-warning-rgb), .45); }
+    .resaltado mark.m1 { background: rgba(var(--bs-info-rgb), .45); }
+    .resaltado .vacia { border-left: 2px solid var(--bs-danger); margin: 0 -1px; }
+    .tabla-grupos tbody tr { cursor: pointer; }
+    .nav-tabs { flex-wrap: wrap; }
+    pre.codigo { white-space: pre-wrap; word-break: break-all; }
+    p.signature { font-size: 0.8em; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+  </style>
+</head>
+<body>
+  <main id="app" class="container py-4" v-cloak>
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">👹 Regexorcista</h1>
+        <p class="text-body-secondary mb-0">Regex para pros: casos de prueba, backtracking catastrófico y portabilidad a otros lenguajes.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-outline-secondary btn-sm" type="button" @click="compartir">🔗 Compartir</button>
+        <button class="btn btn-sm" :class="resetArmed ? 'btn-danger' : 'btn-outline-secondary'" type="button" @click="reset">{{ resetArmed ? '¿Seguro? Tocá de nuevo' : '🗑️ Reiniciar' }}</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+
+    <!-- Patrón y flags -->
+    <section class="card mb-3">
+      <div class="card-body">
+        <label for="patron" class="form-label small mb-1">Patrón (sintaxis de JavaScript)</label>
+        <div class="input-group">
+          <span class="input-group-text mono">/</span>
+          <input id="patron" v-model="s.patron" class="form-control mono" :class="{ 'is-invalid': errorPatron }" type="text" spellcheck="false" autocomplete="off" autocapitalize="off">
+          <span class="input-group-text mono">/{{ s.flags }}</span>
+        </div>
+        <div v-if="errorPatron" class="text-danger small mt-1">{{ errorPatron }}</div>
+        <div class="d-flex flex-wrap gap-1 mt-2" role="group" aria-label="Modificadores">
+          <button v-for="f in FLAGS" :key="f[0]" type="button" class="btn btn-sm mono" :class="s.flags.includes(f[0]) ? 'btn-primary' : 'btn-outline-secondary'" :title="f[1]" :aria-pressed="s.flags.includes(f[0])" @click="alternarFlag(f[0])">{{ f[0] }} <span class="d-none d-md-inline small">{{ f[2] }}</span></button>
+        </div>
+      </div>
+    </section>
+
+    <div v-if="estado === 'timeout'" class="alert alert-warning" role="alert">⏱ Se cortó a los {{ LIMITE_MS / 1000 }} s: este patrón tarda demasiado con este texto. Mirá la pestaña <strong>Rendimiento</strong>.</div>
+
+    <ul class="nav nav-tabs mb-3">
+      <li v-for="t in TABS" :key="t[0]" class="nav-item">
+        <button class="nav-link" :class="{ active: tab === t[0] }" type="button" @click="tab = t[0]">
+          {{ t[1] }}
+          <span v-if="t[0] === 'coincidencias' && !errorPatron" class="badge text-bg-secondary">{{ res.lista.length }}{{ res.cortado ? '+' : '' }}</span>
+          <span v-if="t[0] === 'casos' && res.casos.total" class="badge" :class="res.casos.pasan === res.casos.total ? 'text-bg-success' : 'text-bg-danger'">{{ res.casos.pasan }}/{{ res.casos.total }}</span>
+          <span v-if="t[0] === 'rendimiento' && sospechas.length" class="badge text-bg-warning">{{ sospechas.length }}</span>
+          <span v-if="t[0] === 'portabilidad' && problemas" class="badge text-bg-warning">{{ problemas }}</span>
+        </button>
+      </li>
+    </ul>
+
+    <!-- Coincidencias -->
+    <section v-show="tab === 'coincidencias'">
+      <label for="texto" class="form-label small mb-1">Texto de prueba</label>
+      <textarea id="texto" ref="texto" v-model="s.texto" class="form-control mono mb-2" rows="6" spellcheck="false"></textarea>
+      <p class="small text-body-secondary mb-1">{{ resumen }}</p>
+      <div class="resaltado mono border rounded p-2 mb-3" v-html="resaltado"></div>
+      <div v-if="res.lista.length" class="table-responsive">
+        <table class="table table-sm table-hover tabla-grupos small align-middle">
+          <thead><tr><th>#</th><th>Posición</th><th>Coincidencia</th><th v-for="(g, i) in nombresGrupos" :key="i" class="mono">{{ g ? `<${g}>` : '$' + (i + 1) }}</th></tr></thead>
+          <tbody>
+            <tr v-for="(m, i) in res.lista.slice(0, 200)" :key="i" title="Seleccionar en el texto" @click="seleccionar(m.inicio, m.fin)">
+              <td>{{ i + 1 }}</td><td class="text-nowrap">{{ m.inicio }}–{{ m.fin }}</td><td><code>{{ visible(m.valor) }}</code></td>
+              <td v-for="g in m.grupos" :key="g.n" @click.stop="g.inicio !== null && seleccionar(g.inicio, g.inicio + g.valor.length)">
+                <code v-if="g.valor !== null">{{ visible(g.valor) }}</code><span v-else class="text-body-secondary" title="El grupo no participó">—</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-if="res.lista.length > 200" class="small text-body-secondary">Se muestran las primeras 200 filas.</p>
+      </div>
+    </section>
+
+    <!-- Reemplazo -->
+    <section v-show="tab === 'reemplazo'">
+      <label for="reemplazo" class="form-label small mb-1">Reemplazo</label>
+      <input id="reemplazo" v-model="s.reemplazo" class="form-control mono" type="text" spellcheck="false" autocomplete="off">
+      <div class="form-text mb-2"><code>$1</code>, <code>$&lt;nombre&gt;</code>, <code>$&amp;</code> (toda la coincidencia), <code>$`</code> y <code>$'</code> (lo de antes y lo de después), <code>$$</code> (un $). Sin <code>g</code> se reemplaza solo la primera.</div>
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <h2 class="h6 mb-0">Resultado</h2>
+        <button class="btn btn-outline-secondary btn-sm" type="button" @click="copiar(res.reemplazo)">📋 Copiar</button>
+      </div>
+      <pre class="codigo border rounded p-2 mb-3">{{ res.reemplazo }}</pre>
+    </section>
+
+    <!-- Casos de prueba -->
+    <section v-show="tab === 'casos'">
+      <div class="form-check form-switch mb-3">
+        <input id="completa" v-model="s.completa" class="form-check-input" type="checkbox" role="switch">
+        <label for="completa" class="form-check-label">Coincidencia completa: la línea entera tiene que encajar (si no, alcanza con que la contenga)</label>
+      </div>
+      <div class="row g-3">
+        <div v-for="lado in [['deben', '✅ Debe coincidir'], ['noDeben', '🚫 No debe coincidir']]" :key="lado[0]" class="col-12 col-md-6">
+          <label :for="lado[0]" class="form-label small mb-1">{{ lado[1] }} <span class="text-body-secondary">(una por línea)</span></label>
+          <textarea :id="lado[0]" v-model="s[lado[0]]" class="form-control mono mb-2" rows="5" spellcheck="false"></textarea>
+          <ul class="list-unstyled small mono mb-0">
+            <li v-for="(c, i) in res.casos[lado[0]]" :key="i" :class="c.ok ? 'text-success' : 'text-danger fw-semibold'">{{ c.ok ? '✅' : '❌' }} {{ visible(c.texto) }}</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Rendimiento -->
+    <section v-show="tab === 'rendimiento'">
+      <h2 class="h6">Sospechas a simple vista</h2>
+      <ul v-if="sospechas.length" class="mb-3"><li v-for="x in sospechas" :key="x">{{ x }}</li></ul>
+      <p v-else class="small text-body-secondary">No veo formas típicas de backtracking catastrófico. Igual conviene medir.</p>
+
+      <h2 class="h6">Medición</h2>
+      <p class="small text-body-secondary mb-2">Se arma <em>prefijo + bomba × n + sufijo</em> y se mide cuánto tarda <code>test()</code> mientras n crece. Para que un patrón explote, el sufijo tiene que hacer fallar la coincidencia (por ejemplo <code>!</code>). Cada paso tiene un límite de {{ LIMITE_MS / 1000 }} s.</p>
+      <div class="row g-2 align-items-end mb-2">
+        <div v-for="c in [['prefijo', 'Prefijo'], ['bomba', 'Bomba (se repite)'], ['sufijo', 'Sufijo']]" :key="c[0]" class="col-12 col-sm-4">
+          <label :for="c[0]" class="form-label small mb-1">{{ c[1] }}</label>
+          <input :id="c[0]" v-model="s[c[0]]" class="form-control mono" type="text" spellcheck="false" autocomplete="off">
+        </div>
+      </div>
+      <div class="d-flex flex-wrap gap-2 mb-3">
+        <button class="btn btn-primary" type="button" :disabled="!!errorPatron || !s.bomba || bench.corriendo" @click="medir">{{ bench.corriendo ? `Midiendo n = ${bench.puntos.length ? bench.puntos[bench.puntos.length - 1].n : '…'}` : '▶ Medir' }}</button>
+        <button class="btn btn-outline-secondary" type="button" @click="diabolico">👹 Cargar un ejemplo diabólico</button>
+      </div>
+      <div v-if="clasificacion" class="alert" :class="`alert-${clasificacion.nivel}`" role="note">{{ clasificacion.texto }}</div>
+      <div class="position-relative mb-3" style="height: 280px"><canvas id="grafico" aria-label="Tiempo por prueba según n, en escala logarítmica"></canvas></div>
+    </section>
+
+    <!-- Portabilidad -->
+    <section v-show="tab === 'portabilidad'">
+      <p v-if="!rasgosDetectados.length" class="text-body-secondary">Nada fuera de lo común: este patrón debería comportarse igual en los seis lenguajes.</p>
+      <template v-else>
+        <div class="table-responsive">
+          <table class="table table-sm small align-middle text-center">
+            <thead><tr><th class="text-start">El patrón usa…</th><th v-for="l in LENGUAJES" :key="l[0]">{{ l[1] }}</th></tr></thead>
+            <tbody>
+              <tr v-for="r in rasgosDetectados" :key="r.id">
+                <td class="text-start">{{ r.nombre }}</td>
+                <td v-for="l in LENGUAJES" :key="l[0]" :title="(r.soporte[l[0]] || [])[1] || 'Igual que en JavaScript'">{{ ICONOS[(r.soporte[l[0]] || ['si'])[0]] }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul class="small mb-3">
+          <template v-for="r in rasgosDetectados" :key="r.id">
+            <li v-for="(v, l) in r.soporte" :key="l"><strong>{{ nombreLenguaje(l) }}</strong> · {{ r.nombre }}: {{ v[1] }}</li>
+          </template>
+        </ul>
+      </template>
+      <h2 class="h6">Código listo</h2>
+      <div class="d-flex flex-wrap gap-1 mb-2">
+        <button v-for="l in LENGUAJES" :key="l[0]" class="btn btn-sm" :class="lenguaje === l[0] ? 'btn-primary' : 'btn-outline-secondary'" type="button" @click="lenguaje = l[0]">{{ l[1] }}</button>
+        <button class="btn btn-outline-secondary btn-sm ms-auto" type="button" :disabled="!!errorPatron" @click="copiar(codigo)">📋 Copiar</button>
+      </div>
+      <pre class="codigo border rounded p-2 mb-3"><code>{{ codigo }}</code></pre>
+    </section>
+
+    <div v-if="notice" class="alert alert-success py-2 alert-flotante" role="status">{{ notice }}</div>
+
+    <section class="card my-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Por qué el comando se llama grep?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Viene del editor <code>ed</code> de Unix: <code>g/re/p</code> buscaba en todo el archivo (<em>global</em>) las líneas que coincidían con una expresión regular (<em>re</em>) y las imprimía (<em>print</em>).</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Una regex puede tirar abajo medio internet?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">El 2 de julio de 2019 una regla del firewall de Cloudflare con <code>.*(?:.*=.*)</code> disparó un backtracking catastrófico y saturó sus CPU en todo el mundo durante unos 27 minutos.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿Por qué Go no acepta referencias como <code>\1</code>?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Su motor (RE2) garantiza tiempo lineal en el largo del texto. Con referencias hacia atrás buscar coincidencias pasa a ser un problema NP-completo, así que esa garantía sería imposible.</p>
+        </details>
+      </div>
+    </section>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script>
+    // __PURE_START__
+    const DEFECTO = {
+      patron: '(?<anio>\\d{4})-(?<mes>\\d{2})-(?<dia>\\d{2})',
+      flags: 'g',
+      texto: 'Entregas: 2026-12-04 y 2026-12-18.\nFeriado: 2026-12-25 (no se trabaja).\nMal escrita: 2026-1-5',
+      reemplazo: '$<dia>/$<mes>/$<anio>',
+      deben: '2026-12-04\n1999-01-31',
+      noDeben: '2026-1-5\n26-12-04\n2026-12-04x\n2026-13-45',
+      completa: true,
+      prefijo: '',
+      bomba: '2026-12-04 ',
+      sufijo: '',
+    };
+
+    // Toma solo campos conocidos y del tipo esperado (el estado puede venir de una URL ajena).
+    function normalizar(obj) {
+      const s = {};
+      for (const k of Object.keys(DEFECTO)) s[k] = obj && typeof obj[k] === typeof DEFECTO[k] ? obj[k] : DEFECTO[k];
+      s.flags = [...new Set(s.flags.replace(/[^gimsuvy]/g, ''))].join('');
+      return s;
+    }
+
+    function lineas(texto) {
+      return texto.split('\n').filter(l => l !== '');
+    }
+
+    function avanzar(texto, i, unicode) {
+      const c = texto.codePointAt(i);
+      return unicode && c > 0xffff ? i + 2 : i + 1;
+    }
+
+    // Nombre de cada grupo de captura, en orden (null si no tiene nombre).
+    // ponytail: no entiende clases anidadas del modo v ([[a-z]--[aeiou]]); alcanza para nombrar columnas.
+    function gruposDe(patron) {
+      const nombres = [];
+      let clase = false;
+      for (let i = 0; i < patron.length; i++) {
+        const c = patron[i];
+        if (c === '\\') { i++; continue; }
+        if (clase) { if (c === ']') clase = false; continue; }
+        if (c === '[') { clase = true; continue; }
+        if (c !== '(') continue;
+        if (patron[i + 1] !== '?') { nombres.push(null); continue; }
+        const m = /^\(\?<([^>=!][^>]*)>/.exec(patron.slice(i));
+        if (m) nombres.push(m[1]);
+      }
+      return nombres;
+    }
+
+    function coincidencias(patron, flags, texto, max = 1000) {
+      const re = new RegExp(patron, flags.includes('d') ? flags : flags + 'd');
+      const nombres = gruposDe(patron);
+      const lista = [];
+      let m;
+      while (lista.length < max && (m = re.exec(texto))) {
+        lista.push({
+          inicio: m.index,
+          fin: m.index + m[0].length,
+          valor: m[0],
+          grupos: Array.from({ length: m.length - 1 }, (_, i) => ({
+            n: i + 1, nombre: nombres[i] ?? null, valor: m[i + 1] ?? null, inicio: m.indices[i + 1]?.[0] ?? null,
+          })),
+        });
+        if (!re.global) break;
+        if (m[0] === '') re.lastIndex = avanzar(texto, re.lastIndex, re.unicode || re.unicodeSets);
+      }
+      return { lista, cortado: re.global && lista.length >= max };
+    }
+
+    // Completa: el sticky ancla al inicio y el lookahead negativo al final del texto (sin depender de m).
+    function probarCasos(patron, flags, deben, noDeben, completa) {
+      const base = flags.replace(/[gyd]/g, '');
+      const re = completa ? new RegExp(`(?:${patron})(?![\\s\\S])`, base + 'y') : new RegExp(patron, base);
+      const coincide = (s) => { re.lastIndex = 0; return re.test(s); };
+      const a = deben.map(texto => ({ texto, ok: coincide(texto) }));
+      const b = noDeben.map(texto => ({ texto, ok: !coincide(texto) }));
+      return { deben: a, noDeben: b, pasan: [...a, ...b].filter(c => c.ok).length, total: a.length + b.length };
+    }
+
+    // ponytail: heurísticas sobre el texto del patrón; la medición de abajo es la prueba de verdad.
+    function sospechas(patron) {
+      const cuant = '(?:[*+]|\\{\\d+,\\d*\\})';
+      const s = [];
+      if (new RegExp(`\\((?:[^()\\\\]|\\\\.)*${cuant}\\)${cuant}`).test(patron)) s.push('Cuantificador anidado, como (a+)+: si la entrada casi coincide, las formas de repartirla crecen en forma exponencial.');
+      if (new RegExp(`\\((?:[^()\\\\]|\\\\.)*\\|(?:[^()\\\\]|\\\\.)*\\)${cuant}`).test(patron)) s.push('Alternativas repetidas, como (a|ab)*: si las ramas pueden coincidir con lo mismo, el motor prueba todas las combinaciones.');
+      if ((patron.match(/(?:^|[^\\])\.[*+]|\\[sSwWdD][*+]/g) || []).length >= 2) s.push('Varios comodines repetidos, como .*x.*: cuando no hay coincidencia el costo crece en forma polinomial (n², n³…).');
+      return s;
+    }
+
+    // Pendiente en log-log de los últimos puntos medibles: ~1 lineal, ~2 cuadrático.
+    function clasificar(puntos, cortadoEn) {
+      if (cortadoEn !== null && cortadoEn <= 64) return { nivel: 'danger', texto: `💥 Explosivo: con n = ${cortadoEn} ya pasa el límite. Crece en forma exponencial; no lo uses con texto que no controlás.` };
+      const utiles = puntos.filter(p => p.ms >= 0.02);
+      const corte = cortadoEn === null ? '' : ` Se cortó en n = ${cortadoEn}.`;
+      if (utiles.length < 2) return { nivel: 'success', texto: `✅ Despreciable: ni con n grande se nota.${corte}` };
+      const a = utiles[Math.max(0, utiles.length - 4)], b = utiles[utiles.length - 1];
+      const k = Math.log(b.ms / a.ms) / Math.log(b.n / a.n);
+      const ks = `(pendiente ${k.toFixed(1)})`;
+      if (k < 1.4) return { nivel: cortadoEn === null ? 'success' : 'warning', texto: `✅ Lineal ${ks}: el tiempo crece al ritmo del texto.${corte}` };
+      if (k < 2.5) return { nivel: 'warning', texto: `⚠️ Cuadrático ${ks}: con textos largos se vuelve lento.${corte}` };
+      return { nivel: 'danger', texto: `🔥 Polinomial alto ${ks}: con textos largos puede colgar el proceso.${corte}` };
+    }
+
+    const LENGUAJES = [['js', 'JavaScript'], ['python', 'Python'], ['go', 'Go'], ['java', 'Java'], ['php', 'PHP'], ['csharp', 'C#']];
+    const otrosNo = (nota) => Object.fromEntries(LENGUAJES.slice(1).map(([l]) => [l, ['no', nota]]));
+
+    // Solo se listan los lenguajes que se apartan de JavaScript: el resto es 'si'.
+    const RASGOS = [
+      { id: 'lookahead', nombre: 'Lookahead (?= (?!', detecta: p => /\(\?[=!]/.test(p), soporte: { go: ['no', 'RE2 no tiene lookarounds.'] } },
+      { id: 'lookbehind', nombre: 'Lookbehind (?<= (?<!', detecta: p => /\(\?<[=!]/.test(p), soporte: { python: ['aviso', 'Solo de largo fijo.'], go: ['no', 'RE2 no tiene lookarounds.'], java: ['aviso', 'Solo de largo acotado (nada de * ni +).'], php: ['aviso', 'Solo de largo fijo (cada alternativa puede tener el suyo).'] } },
+      { id: 'nombrados', nombre: 'Grupos con nombre (?<n>…)', detecta: p => /\(\?<(?![=!])/.test(p), soporte: { python: ['conv', 'Se escribe (?P<n>…); el código de abajo ya lo convierte.'], go: ['aviso', '(?<n>…) recién desde Go 1.22; antes, (?P<n>…).'] } },
+      { id: 'referencias', nombre: 'Referencias \\1 o \\k<n>', detecta: p => /\\[1-9]|\\k</.test(p), soporte: { python: ['conv', '\\k<n> se escribe (?P=n); el código de abajo ya lo convierte.'], go: ['no', 'RE2 no tiene referencias hacia atrás.'] } },
+      { id: 'propiedades', nombre: 'Propiedades Unicode \\p{…}', detecta: p => /\\[pP]\{/.test(p), soporte: { python: ['no', 'El módulo re no las tiene (el paquete regex sí).'], go: ['aviso', '\\p{L} igual; los scripts van sin Script=: \\p{Greek}.'], php: ['aviso', 'Requiere /u; los scripts van sin Script=: \\p{Greek}.'], csharp: ['aviso', 'Solo categorías y bloques: \\p{L} sí, \\p{Script=Greek} no.'] } },
+      { id: 'u', nombre: 'Escape \\u', detecta: p => /\\u/.test(p), soporte: { python: ['aviso', '\\uXXXX sí; \\u{…} no.'], go: ['no', 'Se escribe \\x{263A}.'], java: ['aviso', '\\uXXXX sí; \\u{…} se escribe \\x{…}.'], php: ['no', 'Se escribe \\x{263A}.'], csharp: ['aviso', '\\uXXXX sí; \\u{…} no.'] } },
+      { id: 'vacia', nombre: '[^] (cualquier carácter)', detecta: p => /\[\^\]/.test(p), soporte: otrosNo('Es solo de JavaScript: usá [\\s\\S].') },
+      { id: 'clases', nombre: '\\d \\w \\b', detecta: p => /\\[dwbDWB]/.test(p), soporte: { python: ['aviso', 'Toman dígitos y letras Unicode (٣, ñ): usá re.ASCII o [0-9].'], csharp: ['aviso', 'Toman dígitos y letras Unicode (٣, ñ): usá [0-9] o RegexOptions.ECMAScript.'] } },
+      { id: 'dolar', nombre: '$ sin modo m', detecta: (p, f) => !f.includes('m') && /(?:^|[^\\])\$/.test(p), soporte: { python: ['aviso', 'También acepta un \\n final ("abc\\n" pasa ^abc$): usá \\Z.'], java: ['aviso', 'También acepta un salto de línea final: usá \\z.'], php: ['aviso', 'También acepta un \\n final: usá \\z o el modificador D.'], csharp: ['aviso', 'También acepta un \\n final: usá \\z.'] } },
+      { id: 'punto', nombre: '. sin modo s', detecta: (p, f) => !f.includes('s') && /(?:^|[^\\])\./.test(p), soporte: { python: ['aviso', 'El punto sí toma \\r (archivos con CRLF).'], go: ['aviso', 'El punto sí toma \\r (archivos con CRLF).'], php: ['aviso', 'El punto sí toma \\r (archivos con CRLF).'], csharp: ['aviso', 'El punto sí toma \\r (archivos con CRLF).'] } },
+      { id: 'y', nombre: 'Modo y (pegajoso)', detecta: (p, f) => f.includes('y'), soporte: { python: ['aviso', 'Usá patron.match(texto, pos).'], go: ['no', 'No hay equivalente directo.'], java: ['aviso', 'Usá \\G o matcher.region(…).lookingAt().'], php: ['aviso', 'Usá \\G o el modificador A.'], csharp: ['aviso', 'Usá \\G.'] } },
+      { id: 'v', nombre: 'Modo v (conjuntos)', detecta: (p, f) => f.includes('v'), soporte: otrosNo('Las operaciones de conjuntos del modo v son solo de JavaScript.') },
+    ];
+
+    function rasgos(patron, flags) {
+      return RASGOS.filter(r => r.detecta(patron, flags));
+    }
+
+    function aCodigo(patron, flags, lenguaje) {
+      const f = (c) => flags.includes(c);
+      const todas = f('g');
+      if (lenguaje === 'js') {
+        const p = patron.replace(/\\[\s\S]|\//g, x => (x === '/' ? '\\/' : x));
+        return `const re = /${p}/${flags};\n` + (todas ? 'const todas = [...texto.matchAll(re)];' : 'const m = texto.match(re);');
+      }
+      if (lenguaje === 'python') {
+        const p = patron.replace(/\(\?<(?![=!])/g, '(?P<').replace(/\\k<([^>]+)>/g, '(?P=$1)');
+        const lit = !p.includes("'") && !/\\$/.test(p) ? `r'${p}'` : `'${p.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+        const opc = [['i', 're.IGNORECASE'], ['m', 're.MULTILINE'], ['s', 're.DOTALL']].filter(([c]) => f(c)).map(x => x[1]);
+        return `import re\n\npatron = re.compile(${lit}${opc.length ? ', ' + opc.join(' | ') : ''})\n` + (todas ? 'todas = list(patron.finditer(texto))' : 'm = patron.search(texto)');
+      }
+      if (lenguaje === 'go') {
+        const inline = ['i', 'm', 's'].filter(f).join('');
+        const p = (inline ? `(?${inline})` : '') + patron;
+        const lit = p.includes('`') ? JSON.stringify(p) : `\`${p}\``;
+        return `re := regexp.MustCompile(${lit})\n` + (todas ? 'todas := re.FindAllStringSubmatch(texto, -1)' : 'm := re.FindStringSubmatch(texto)');
+      }
+      if (lenguaje === 'java') {
+        const opc = [['i', 'Pattern.CASE_INSENSITIVE'], ['u', 'Pattern.UNICODE_CASE'], ['m', 'Pattern.MULTILINE'], ['s', 'Pattern.DOTALL']].filter(([c]) => f(c)).map(x => x[1]);
+        return `Pattern patron = Pattern.compile(${JSON.stringify(patron)}${opc.length ? ', ' + opc.join(' | ') : ''});\nMatcher m = patron.matcher(texto);\n` + (todas ? 'while (m.find()) { /* m.group() */ }' : 'if (m.find()) { /* m.group() */ }');
+      }
+      if (lenguaje === 'php') {
+        const p = patron.replace(/\\[\s\S]|\//g, x => (x === '/' ? '\\/' : x)).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const mods = ['i', 'm', 's', 'u'].filter(f).join('');
+        return todas ? `preg_match_all('/${p}/${mods}', $texto, $m, PREG_SET_ORDER);` : `preg_match('/${p}/${mods}', $texto, $m);`;
+      }
+      const opc = [['i', 'RegexOptions.IgnoreCase'], ['m', 'RegexOptions.Multiline'], ['s', 'RegexOptions.Singleline']].filter(([c]) => f(c)).map(x => x[1]);
+      return `var re = new Regex(@"${patron.replace(/"/g, '""')}"${opc.length ? ', ' + opc.join(' | ') : ''});\n` + (todas ? 'var todas = re.Matches(texto);' : 'var m = re.Match(texto);');
+    }
+    // __PURE_END__
+
+    const STORAGE_KEY = 'regexorcista';
+    const LIMITE_MS = 2000;
+    const NS = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384];
+
+    // El motor corre en un Web Worker: si un patrón explota se lo mata sin trabar la página.
+    function trabajador() {
+      self.onmessage = ({ data: d }) => {
+        if (d.tipo === 'medir') {
+          const re = new RegExp(d.patron, d.flags.replace(/[gy]/g, ''));
+          for (const n of d.ns) {
+            const s = d.prefijo + d.bomba.repeat(n) + d.sufijo;
+            let veces = 0, t = 0;
+            const t0 = performance.now();
+            do { re.test(s); veces++; t = performance.now() - t0; } while (t < 5 && veces < 1000);
+            self.postMessage({ n, ms: t / veces });
+          }
+          self.postMessage({ fin: true });
+          return;
+        }
+        const r = { id: d.id };
+        const t0 = performance.now();
+        try {
+          r.coincidencias = coincidencias(d.patron, d.flags, d.texto);
+          r.reemplazo = d.texto.replace(new RegExp(d.patron, d.flags), d.reemplazo);
+          r.casos = probarCasos(d.patron, d.flags, d.deben, d.noDeben, d.completa);
+        } catch (e) { r.error = e.message; }
+        r.ms = performance.now() - t0;
+        self.postMessage(r);
+      };
+    }
+    const FUENTE = [avanzar, gruposDe, coincidencias, probarCasos].map(String).join('\n') + `\n(${trabajador})();`;
+    const crearWorker = () => new Worker(URL.createObjectURL(new Blob([FUENTE], { type: 'text/javascript' })));
+
+    let worker = null, workerOcupado = false, workerTimer, pedido = 0, debounce;
+    let medidor = null, medidorTimer, grafico = null, resetTimer, noticeTimer;
+
+    function escapar(t) {
+      return t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    }
+
+    function inicial() {
+      const r = new URLSearchParams(window.location.search).get('r');
+      if (r) { try { return { s: normalizar(JSON.parse(r)), desdeUrl: true }; } catch { /* sigue */ } }
+      try {
+        const g = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (g) return { s: normalizar(g), desdeUrl: false };
+      } catch { /* defecto */ }
+      return { s: normalizar(DEFECTO), desdeUrl: false };
+    }
+    const arranque = inicial();
+    const VACIO = { lista: [], cortado: false, reemplazo: '', casos: { deben: [], noDeben: [], pasan: 0, total: 0 }, ms: 0 };
+
+    Vue.createApp({
+      data() {
+        return {
+          s: arranque.s,
+          tab: 'coincidencias',
+          res: { ...VACIO },
+          estado: 'ok',
+          bench: { corriendo: false, puntos: [], cortadoEn: null, hecho: false },
+          lenguaje: 'python',
+          resetArmed: false,
+          notice: '',
+          LIMITE_MS, LENGUAJES,
+          ICONOS: { si: '✅', aviso: '⚠️', conv: '🔁', no: '❌' },
+          TABS: [['coincidencias', '🎯 Coincidencias'], ['reemplazo', '✏️ Reemplazo'], ['casos', '🧪 Casos'], ['rendimiento', '⏱ Rendimiento'], ['portabilidad', '🌍 Portabilidad']],
+          FLAGS: [['g', 'Global: todas las coincidencias', 'todas'], ['i', 'Ignora mayúsculas', 'ignora Aa'], ['m', 'Multilínea: ^ y $ por línea', 'multilínea'], ['s', 'El punto también toma saltos de línea', 'punto = todo'], ['u', 'Unicode: código por código, habilita \\p{…}', 'unicode'], ['v', 'Unicode con operaciones de conjuntos (excluye u)', 'conjuntos'], ['y', 'Pegajoso: coincide solo desde lastIndex', 'pegajoso']],
+        };
+      },
+      computed: {
+        errorPatron() {
+          try { new RegExp(this.s.patron, this.s.flags); return ''; } catch (e) { return e.message; }
+        },
+        nombresGrupos() { return gruposDe(this.s.patron); },
+        resaltado() {
+          const t = this.s.texto;
+          let html = '', pos = 0;
+          this.res.lista.forEach((m, i) => {
+            const titulo = `#${i + 1} · ${m.inicio}–${m.fin}`;
+            html += escapar(t.slice(pos, m.inicio));
+            html += m.fin === m.inicio ? `<span class="vacia" title="${titulo} (vacía)"></span>` : `<mark class="m${i % 2}" title="${titulo}">${escapar(t.slice(m.inicio, m.fin))}</mark>`;
+            pos = m.fin;
+          });
+          return html + escapar(t.slice(pos)) + '\n';
+        },
+        resumen() {
+          if (this.errorPatron) return 'Corregí el patrón para ver coincidencias.';
+          if (this.estado === 'timeout') return 'Sin resultado: se cortó por tiempo.';
+          const n = this.res.lista.length;
+          const ms = this.res.ms < 1 ? '< 1 ms' : `${Math.round(this.res.ms)} ms`;
+          return `${n}${this.res.cortado ? '+ (se muestran las primeras 1000)' : ''} coincidencia${n === 1 ? '' : 's'} · ${ms}. Tocá una fila para seleccionarla en el texto.`;
+        },
+        sospechas() { return sospechas(this.s.patron); },
+        rasgosDetectados() { return rasgos(this.s.patron, this.s.flags); },
+        problemas() { return this.rasgosDetectados.filter(r => Object.values(r.soporte).some(v => v[0] !== 'conv')).length; },
+        codigo() { return aCodigo(this.s.patron, this.s.flags, this.lenguaje); },
+        clasificacion() { return this.bench.hecho ? clasificar(this.bench.puntos, this.bench.cortadoEn) : null; },
+      },
+      watch: {
+        s: { deep: true, handler() { this.guardar(); clearTimeout(debounce); debounce = setTimeout(this.analizar, 150); } },
+      },
+      mounted() {
+        grafico = new Chart(document.getElementById('grafico'), {
+          type: 'line',
+          data: { datasets: [{ label: 'ms por prueba', data: [], tension: 0.2 }] },
+          options: {
+            animation: false, maintainAspectRatio: false,
+            scales: {
+              x: { type: 'logarithmic', title: { display: true, text: 'n (repeticiones de la bomba)' } },
+              y: { type: 'logarithmic', title: { display: true, text: 'ms por prueba' } },
+            },
+          },
+        });
+        this.analizar();
+      },
+      methods: {
+        visible(t) { return t.replace(/\n/g, '↵').replace(/\t/g, '⇥') || '(vacío)'; },
+        nombreLenguaje(id) { return LENGUAJES.find(l => l[0] === id)[1]; },
+        aviso(msg) { this.notice = msg; clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { this.notice = ''; }, 2500); },
+        guardar() {
+          if (arranque.desdeUrl) return; // Un link compartido no pisa lo guardado.
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.s)); } catch {}
+        },
+        alternarFlag(c) {
+          let f = this.s.flags.includes(c) ? this.s.flags.replace(c, '') : this.s.flags + c;
+          if (c === 'u' && f.includes('u')) f = f.replace('v', '');
+          if (c === 'v' && f.includes('v')) f = f.replace('u', '');
+          this.s.flags = [...'gimsuvy'].filter(x => f.includes(x)).join('');
+        },
+        analizar() {
+          if (this.errorPatron) { this.res = { ...VACIO }; return; }
+          if (workerOcupado) { worker.terminate(); worker = null; } // El pedido anterior quedó colgado: se descarta.
+          if (!worker) { worker = crearWorker(); worker.onmessage = this.recibir; }
+          const s = this.s;
+          workerOcupado = true;
+          worker.postMessage({ id: ++pedido, patron: s.patron, flags: s.flags, texto: s.texto, reemplazo: s.reemplazo, deben: lineas(s.deben), noDeben: lineas(s.noDeben), completa: s.completa });
+          clearTimeout(workerTimer);
+          workerTimer = setTimeout(() => {
+            worker.terminate();
+            worker = null;
+            workerOcupado = false;
+            this.estado = 'timeout';
+            this.res = { ...VACIO };
+          }, LIMITE_MS);
+        },
+        recibir({ data: r }) {
+          if (r.id !== pedido) return;
+          clearTimeout(workerTimer);
+          workerOcupado = false;
+          this.estado = 'ok';
+          this.res = r.error ? { ...VACIO } : { lista: r.coincidencias.lista, cortado: r.coincidencias.cortado, reemplazo: r.reemplazo, casos: r.casos, ms: r.ms };
+        },
+        seleccionar(inicio, fin) {
+          const el = this.$refs.texto;
+          el.focus();
+          el.setSelectionRange(inicio, fin);
+        },
+        medir() {
+          if (medidor) medidor.terminate();
+          medidor = crearWorker();
+          this.bench = { corriendo: true, puntos: [], cortadoEn: null, hecho: false };
+          grafico.data.datasets[0].data = [];
+          grafico.update();
+          const s = this.s;
+          const terminar = (cortadoEn) => {
+            clearTimeout(medidorTimer);
+            medidor.terminate();
+            medidor = null;
+            this.bench.corriendo = false;
+            this.bench.cortadoEn = cortadoEn;
+            this.bench.hecho = true;
+          };
+          const vigilar = () => {
+            clearTimeout(medidorTimer);
+            medidorTimer = setTimeout(() => terminar(NS[this.bench.puntos.length]), LIMITE_MS);
+          };
+          medidor.onmessage = ({ data }) => {
+            if (data.fin) return terminar(null);
+            this.bench.puntos.push(data);
+            grafico.data.datasets[0].data.push({ x: data.n, y: Math.max(data.ms, 0.0001) });
+            grafico.update();
+            vigilar();
+          };
+          medidor.postMessage({ tipo: 'medir', patron: s.patron, flags: s.flags, prefijo: s.prefijo, bomba: s.bomba, sufijo: s.sufijo, ns: NS });
+          vigilar();
+        },
+        diabolico() {
+          Object.assign(this.s, { patron: '^(a+)+$', flags: '', texto: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!', deben: 'aaaa', noDeben: 'aaaa!', prefijo: '', bomba: 'a', sufijo: '!' });
+          this.$nextTick(this.medir);
+        },
+        async copiar(texto) {
+          try { await navigator.clipboard.writeText(texto); this.aviso('Copiado'); } catch { this.aviso('No se pudo copiar'); }
+        },
+        async compartir() {
+          const url = new URL(window.location.href);
+          url.search = '';
+          url.searchParams.set('r', JSON.stringify(this.s));
+          try { await navigator.clipboard.writeText(url.toString()); this.aviso('Link copiado'); } catch { this.aviso('No se pudo copiar el link'); }
+        },
+        reset() {
+          if (!this.resetArmed) {
+            this.resetArmed = true;
+            clearTimeout(resetTimer);
+            resetTimer = setTimeout(() => { this.resetArmed = false; }, 5000);
+            return;
+          }
+          clearTimeout(resetTimer);
+          this.resetArmed = false;
+          arranque.desdeUrl = false;
+          try { localStorage.removeItem(STORAGE_KEY); } catch {}
+          window.history.replaceState(null, '', window.location.pathname);
+          this.s = normalizar(DEFECTO);
+          this.bench = { corriendo: false, puntos: [], cortadoEn: null, hecho: false };
+          grafico.data.datasets[0].data = [];
+          grafico.update();
+          this.aviso('Todo reiniciado');
+        },
+      },
+    }).mount('#app');
+
+    (() => {
+      const root = document.documentElement;
+      const btn = document.getElementById('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(root.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

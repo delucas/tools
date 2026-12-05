@@ -361,6 +361,62 @@ const CASOS = {
     ],
   },
 
+  regexorcista: {
+    exportar: ['normalizar', 'gruposDe', 'coincidencias', 'probarCasos', 'sospechas', 'clasificar', 'rasgos', 'aCodigo'],
+    pruebas: (t) => [
+      ['normalizar: descarta tipos ajenos y flags inválidas', () => {
+        const s = t.normalizar({ patron: 1, flags: 'ggiz', texto: 'hola', completa: 'si' });
+        assert.equal(s.flags, 'gi');
+        assert.equal(s.texto, 'hola');
+        assert.equal(typeof s.patron, 'string');
+        assert.equal(s.completa, true);
+      }],
+      ['gruposDe: numerados y con nombre, ignora clases y escapes', () => {
+        assert.deepEqual(plano(t.gruposDe('(a)(?:b)(?<x>c)[(]\\((?=d)(?<!e)')), [null, 'x']);
+      }],
+      ['coincidencias: posiciones, grupos y vacías sin bucle infinito', () => {
+        const r = t.coincidencias('(?<a>\\d)(x)?', 'g', '1x 2');
+        assert.deepEqual(plano(r.lista.map(m => [m.inicio, m.fin, m.grupos.map(g => [g.nombre, g.valor, g.inicio])])), [
+          [0, 2, [['a', '1', 0], [null, 'x', 1]]],
+          [3, 4, [['a', '2', 3], [null, null, null]]],
+        ]);
+        assert.equal(t.coincidencias('a*', 'g', 'bab').lista.length, 4);
+        assert.equal(t.coincidencias('a', '', 'aaa').lista.length, 1);
+        assert.equal(t.coincidencias('a', 'g', 'aaaa', 2).cortado, true);
+      }],
+      ['probarCasos: completa vs contiene, con alternativas', () => {
+        const c = t.probarCasos('a|ab', 'g', ['ab'], ['abc'], true);
+        assert.equal(c.pasan, 2);
+        assert.equal(t.probarCasos('a|ab', 'g', ['ab'], ['abc'], false).pasan, 1);
+        assert.equal(t.probarCasos('^x$', 'm', ['x'], ['x\nx'], true).pasan, 2);
+      }],
+      ['sospechas y clasificar', () => {
+        assert.equal(t.sospechas('^(a+)+$').length, 1);
+        assert.equal(t.sospechas('(a|ab)*c').length, 1);
+        assert.equal(t.sospechas('\\d{4}-\\d{2}').length, 0);
+        assert.equal(t.clasificar([{ n: 2, ms: 1 }], 26).nivel, 'danger');
+        assert.match(t.clasificar([{ n: 1000, ms: 1 }, { n: 2000, ms: 2 }], null).texto, /Lineal/);
+        assert.match(t.clasificar([{ n: 1000, ms: 1 }, { n: 2000, ms: 4 }], null).texto, /Cuadrático/);
+        assert.match(t.clasificar([{ n: 4, ms: 0.001 }], null).texto, /Despreciable/);
+      }],
+      ['rasgos: detecta lo que no porta', () => {
+        const ids = (p, f = '') => plano(t.rasgos(p, f).map(r => r.id));
+        assert.deepEqual(ids('(?<=x)\\1'), ['lookbehind', 'referencias']);
+        assert.deepEqual(ids('a$'), ['dolar']);
+        assert.deepEqual(ids('a$', 'm'), []);
+        assert.deepEqual(ids('\\.\\$'), []);
+      }],
+      ['aCodigo: escapa bien en cada lenguaje', () => {
+        assert.equal(t.aCodigo('a/b', 'g', 'js').split('\n')[0], 'const re = /a\\/b/g;');
+        assert.match(t.aCodigo('(?<y>\\d)\\k<y>', 'i', 'python'), /re\.compile\(r'\(\?P<y>\\d\)\(\?P=y\)', re\.IGNORECASE\)/);
+        assert.match(t.aCodigo('\\d', 'is', 'go'), /MustCompile\(`\(\?is\)\\d`\)/);
+        assert.match(t.aCodigo('"\\d"', '', 'java'), /Pattern\.compile\("\\"\\\\d\\""\)/);
+        assert.match(t.aCodigo("it's\\d", 'g', 'php'), /preg_match_all\('\/it\\'s\\\\d\/'/);
+        assert.match(t.aCodigo('"x"', 'm', 'csharp'), /new Regex\(@"""x""", RegexOptions\.Multiline\)/);
+      }],
+    ],
+  },
+
   'taller-pdf': {
     exportar: ['parsearRango', 'trozos', 'intercalar'],
     pruebas: (t) => [

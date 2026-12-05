@@ -39,6 +39,7 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`qrlabs`](./qrlabs) | Generador de QR de URL, texto, Wi-Fi, email y vCard, con descarga en PNG o SVG. |
 | [`ducky`](./ducky) | Patito de goma para depurar en voz alta: no responde, pero ayuda igual. |
 | [`delta`](./delta) | Compará dos textos lado a lado, con diferencias resaltadas. |
+| [`regexorcista`](./regexorcista) | 👹 Regexorcista: regex para pros, con casos de prueba, backtracking catastrófico y portabilidad a otros lenguajes. |
 | [`pre-flight`](./pre-flight) | Chequeo pre-llamada: cámara, micrófono y parlantes, sin grabar ni guardar nada. |
 | [`roller`](./roller) | Dados de N caras (1 a 20 por tirada), suma, distribución exacta y CSV. |
 | [`fingerprint`](./fingerprint) | Calculá MD5 y SHA de textos y archivos, con historial local. |

@@ -65,6 +65,7 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`cuadernillo`](./cuadernillo) | 📖 Cuadernillo: convertí un PDF en cuadernillos para imprimir, doblar y encuadernar, con o sin doble faz. |
 | [`hornallas`](./hornallas) | 🍳 Hornallas: varios temporizadores de cocina a la vez, con alarma, pausa y tiempos recientes. |
 | [`ukelele`](./ukelele) | 🎸 Ukelele: afinador por micrófono para las 4 cuerdas (Sol agudo o grave, en Re o barítono), con tono de referencia. |
+| [`aqui-y-ahora`](./aqui-y-ahora) | 📍 Aquí y ahora: armá una cita (qué, dónde y cuándo, con mapa opcional) y compartila por link, WhatsApp, Telegram o calendario. |
 | [`retoque`](./retoque) | ✂️ Retoque: recortá, rotá, redimensioná y convertí imágenes a PNG, JPEG o WebP, viendo cuánto pesan. |
 | [`n-muestra`](./n-muestra) | n?: calculá cuántas observaciones necesita tu estudio, para proporciones y medias. |
 | [`p-value`](./p-value) | Inferencia rápida: p-value, valores críticos y decisión sobre H₀. |

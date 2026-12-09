@@ -461,6 +461,55 @@ const CASOS = {
     },
   },
 
+  'aqui-y-ahora': {
+    exportar: ['normalizar', 'vacia', 'aQuery', 'fechaLarga', 'cuentaAtras', 'enlaceMapa', 'textoMensaje', 'ics'],
+    pruebas: (t) => {
+      const c = t.normalizar({ que: ' Mate ', donde: 'La plaza, fuente', fecha: '2026-12-21', hora: '19:00', nota: 'Traer; termo', lat: '-34.60371234', lon: '-58.38159' });
+      return [
+        ['normalizar: recorta, valida y descarta basura', () => {
+          assert.equal(c.que, 'Mate');
+          assert.equal(c.lat, -34.60371);
+          const m = t.normalizar({ que: 3, fecha: '2026-13-01', hora: '25:00', lat: '95', lon: '0', nota: 'x'.repeat(400) });
+          assert.deepEqual(plano([m.que, m.fecha, m.hora, m.lat, m.nota.length]), ['', '', '', null, 300]);
+          assert.equal(t.normalizar({ lat: '', lon: '' }).lat, null);
+          assert.equal(t.normalizar({ fecha: '2026-02-31' }).fecha, '');
+          assert.equal(t.normalizar({ fecha: '2028-02-29' }).fecha, '2028-02-29');
+          assert.equal(t.vacia(t.normalizar(null)), true);
+        }],
+        ['aQuery: ida y vuelta por la URL', () => {
+          const q = t.aQuery(c);
+          assert.deepEqual(plano(t.normalizar(Object.fromEntries(new URLSearchParams(q)))), plano(c));
+          assert.equal(t.aQuery(t.normalizar({ que: 'a b' })), 'que=a+b');
+        }],
+        ['fechaLarga y cuentaAtras por días de calendario', () => {
+          assert.match(t.fechaLarga('2026-12-21'), /^Lunes, 21 de diciembre de 2026$/);
+          const ahora = new Date(2026, 11, 9, 23, 59);
+          assert.equal(t.cuentaAtras('2026-12-21', ahora), 'Faltan 12 días');
+          assert.equal(t.cuentaAtras('2026-12-10', ahora), 'Es mañana');
+          assert.equal(t.cuentaAtras('2026-12-09', ahora), '¡Es hoy!');
+          assert.equal(t.cuentaAtras('2026-12-01', ahora), 'Fue hace 8 días');
+          assert.equal(t.cuentaAtras('', ahora), '');
+        }],
+        ['textoMensaje y enlaceMapa', () => {
+          const txt = t.textoMensaje(c, 'https://x/?q');
+          assert.match(txt, /^📌 Mate\n📍 La plaza, fuente\n🗓️ Lunes, 21 de diciembre de 2026\n🕖 19:00 h\n📝 Traer; termo\n🗺️ https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=-34\.60371%2C-58\.38159\n🔗 https:\/\/x\/\?q$/);
+          assert.equal(t.textoMensaje(t.normalizar({ que: 'Solo' }), ''), '📌 Solo');
+          assert.match(t.enlaceMapa(t.normalizar({ donde: 'La plaza' })), /query=La%20plaza$/);
+          assert.equal(t.enlaceMapa(t.normalizar(null)), '');
+        }],
+        ['ics: hora flotante, escapes y día completo', () => {
+          const ahora = new Date(Date.UTC(2026, 11, 9, 12));
+          const e = t.ics(t.normalizar({ ...c, hora: '23:30' }), ahora);
+          assert.match(e, /\r\nDTSTART:20261221T233000\r\nDTEND:20261222T003000\r\n/);
+          assert.match(e, /LOCATION:La plaza\\, fuente\r\n/);
+          assert.match(e, /DESCRIPTION:Traer\\; termo\r\nGEO:-34\.60371;-58\.38159\r\n/);
+          const d = t.ics(t.normalizar({ que: 'Cumple', fecha: '2026-12-31' }), ahora);
+          assert.match(d, /DTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270101\r\nSUMMARY:Cumple/);
+        }],
+      ];
+    },
+  },
+
   'taller-pdf': {
     exportar: ['parsearRango', 'trozos', 'intercalar'],
     pruebas: (t) => [

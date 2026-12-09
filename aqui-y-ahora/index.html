@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%93%8D%3C/text%3E%3C/svg%3E">
+  <title>Aquí y ahora — Citas para compartir</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" rel="stylesheet"
+    integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
+    integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <style>
+    .cita-titulo { font-size: clamp(1.6rem, 7vw, 2.4rem); }
+    .cita-dato { font-size: 1.15rem; }
+    #mapa, #mapa-vista { height: 260px; border-radius: var(--bs-border-radius); }
+    #mapa-vista { width: 100%; border: 0; }
+    .form-control { font-size: 16px; }
+    p.signature { font-size: 0.8em; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+  </style>
+</head>
+<body>
+  <main class="container py-4" style="max-width: 720px">
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">📍 Aquí y ahora</h1>
+        <p class="text-body-secondary mb-0">Armá una cita (qué, dónde y cuándo) y compartila como link o mensaje.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button id="copiar-link-top" class="btn btn-outline-secondary btn-sm" type="button">🔗 Compartir</button>
+        <button id="reset" class="btn btn-outline-secondary btn-sm" type="button">🗑️ Reiniciar</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+
+    <!-- La tarjeta: lo que ve quien recibe el link -->
+    <article id="tarjeta" class="card border-primary border-2 mb-3">
+      <div class="card-body">
+        <div id="vacia" class="text-body-secondary text-center my-4">Completá los datos abajo y acá aparece la cita.</div>
+        <div id="llena" class="d-none">
+          <h2 id="v-que" class="cita-titulo fw-bold mb-3 text-break"></h2>
+          <p id="v-donde" class="cita-dato mb-2 text-break"></p>
+          <p id="v-cuando" class="cita-dato mb-2"></p>
+          <p id="v-falta" class="mb-2"><span class="badge text-bg-primary"></span></p>
+          <p id="v-nota" class="text-body-secondary mb-2 text-break" style="white-space: pre-line"></p>
+          <iframe id="mapa-vista" class="d-none mb-2" title="Mapa del lugar" loading="lazy"></iframe>
+          <div class="d-flex flex-wrap gap-2 mt-2">
+            <a id="a-mapa" class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener">🗺️ Abrir en el mapa</a>
+            <button id="a-ics" class="btn btn-outline-secondary btn-sm" type="button">📅 Agendar</button>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-2">📤 Compartir</h2>
+        <div class="d-flex flex-wrap gap-2 mb-2">
+          <a id="s-wa" class="btn btn-success" target="_blank" rel="noopener">💬 WhatsApp</a>
+          <a id="s-tg" class="btn btn-info" target="_blank" rel="noopener">✈️ Telegram</a>
+          <button id="s-nativo" class="btn btn-outline-primary d-none" type="button">📤 Más…</button>
+          <button id="s-texto" class="btn btn-outline-secondary" type="button">📋 Copiar texto</button>
+          <button id="s-link" class="btn btn-outline-secondary" type="button">🔗 Copiar link</button>
+        </div>
+        <pre id="texto" class="small bg-body-tertiary rounded p-2 mb-0" style="white-space: pre-wrap; word-break: break-word"></pre>
+      </div>
+    </section>
+
+    <details id="editor" class="card mb-3" open>
+      <summary class="card-header fw-semibold">✏️ Datos de la cita</summary>
+      <div class="card-body">
+        <div class="row g-2">
+          <div class="col-12">
+            <label for="que" class="form-label small mb-1">Qué</label>
+            <input id="que" class="form-control" maxlength="80" placeholder="Mate con los pibes" autocomplete="off">
+          </div>
+          <div class="col-12">
+            <label for="donde" class="form-label small mb-1">Dónde</label>
+            <input id="donde" class="form-control" maxlength="120" placeholder="La plaza, frente a la fuente" autocomplete="off">
+          </div>
+          <div class="col-7">
+            <label for="fecha" class="form-label small mb-1">Fecha</label>
+            <input id="fecha" class="form-control" type="date">
+          </div>
+          <div class="col-5">
+            <label for="hora" class="form-label small mb-1">Hora</label>
+            <input id="hora" class="form-control" type="time">
+          </div>
+          <div class="col-12">
+            <label for="nota" class="form-label small mb-1">Nota <span class="text-body-secondary">(opcional)</span></label>
+            <textarea id="nota" class="form-control" rows="2" maxlength="300" placeholder="Traigan facturas"></textarea>
+          </div>
+        </div>
+
+        <details id="pin" class="mt-3">
+          <summary class="fw-semibold">📌 Marcar en el mapa <span class="fw-normal small text-body-secondary">(opcional)</span></summary>
+          <p class="small text-body-secondary my-2">Tocá el mapa para poner el punto. El lugar se elige a mano: buscar direcciones por nombre requiere un servicio pago, y esta herramienta es gratis y sin cuentas. Mapas de OpenStreetMap.</p>
+          <div class="d-flex flex-wrap gap-2 mb-2">
+            <button id="mi-ubicacion" class="btn btn-outline-secondary btn-sm" type="button">🎯 Donde estoy</button>
+            <button id="quitar-pin" class="btn btn-outline-secondary btn-sm" type="button">✖ Quitar punto</button>
+          </div>
+          <div id="mapa"></div>
+        </details>
+      </div>
+    </details>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Quién dibuja OpenStreetMap?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Voluntarios de todo el mundo, como una Wikipedia de mapas. Lo empezó Steve Coast en el Reino Unido en 2004 y sus datos son libres: cualquiera puede usarlos citando la fuente.</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Qué tan preciso es el punto del link?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Las coordenadas van con 5 decimales: 0,00001° de latitud son poco más de 1 metro. Alcanza para distinguir una esquina de la otra.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿Por qué el archivo del calendario es .ics?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Por iCalendar, un formato de texto estándar (RFC 5545) que entienden Google Calendar, Outlook y el calendario del iPhone.</p>
+        </details>
+      </div>
+    </section>
+
+    <div id="notice" class="alert alert-success py-2 alert-flotante d-none" role="status"></div>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script>
+    // __PURE_START__
+    const LIMITES = { que: 80, donde: 120, nota: 300 };
+
+    function normalizar(raw) {
+      const txt = (k) => (typeof raw?.[k] === 'string' ? raw[k].trim().slice(0, LIMITES[k]) : '');
+      // Ida y vuelta: descarta fechas que el motor corre de mes (31 de febrero).
+      const ms = /^\d{4}-\d{2}-\d{2}$/.test(raw?.fecha) ? Date.parse(raw.fecha + 'T00:00Z') : NaN;
+      const fecha = !isNaN(ms) && new Date(ms).toISOString().startsWith(raw.fecha) ? raw.fecha : '';
+      const hora = /^([01]\d|2[0-3]):[0-5]\d$/.test(raw?.hora) ? raw.hora : '';
+      const lat = Number(raw?.lat), lon = Number(raw?.lon);
+      const conPin = raw?.lat != null && raw?.lat !== '' && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !isNaN(lat + lon);
+      return {
+        que: txt('que'), donde: txt('donde'), fecha, hora, nota: txt('nota'),
+        lat: conPin ? +lat.toFixed(5) : null, lon: conPin ? +lon.toFixed(5) : null,
+      };
+    }
+
+    const vacia = (c) => !c.que && !c.donde && !c.fecha && !c.hora;
+
+    // Solo los campos con valor, para que el link quede corto.
+    function aQuery(c) {
+      const p = new URLSearchParams();
+      for (const k of ['que', 'donde', 'fecha', 'hora', 'nota', 'lat', 'lon']) if (c[k] !== '' && c[k] != null) p.set(k, c[k]);
+      return p.toString();
+    }
+
+    function fechaLarga(fecha) {
+      const [y, m, d] = fecha.split('-').map(Number);
+      const s = new Date(y, m - 1, d).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      return s[0].toUpperCase() + s.slice(1);
+    }
+
+    // Días de calendario entre hoy y la cita (no horas), en hora local.
+    function cuentaAtras(fecha, ahora) {
+      if (!fecha) return '';
+      const [y, m, d] = fecha.split('-').map(Number);
+      const hoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+      const n = Math.round((new Date(y, m - 1, d) - hoy) / 86400000);
+      if (n === 0) return '¡Es hoy!';
+      if (n === 1) return 'Es mañana';
+      if (n === -1) return 'Fue ayer';
+      return n > 0 ? `Faltan ${n} días` : `Fue hace ${-n} días`;
+    }
+
+    function enlaceMapa(c) {
+      const q = c.lat != null ? `${c.lat},${c.lon}` : c.donde;
+      return q ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}` : '';
+    }
+
+    // Texto plano con emojis: se ve bien en WhatsApp y Telegram sin depender de su markdown.
+    function textoMensaje(c, link) {
+      return [
+        c.que && `📌 ${c.que}`,
+        c.donde && `📍 ${c.donde}`,
+        c.fecha && `🗓️ ${fechaLarga(c.fecha)}`,
+        c.hora && `🕖 ${c.hora} h`,
+        c.nota && `📝 ${c.nota}`,
+        c.lat != null && `🗺️ ${enlaceMapa(c)}`,
+        link && `🔗 ${link}`,
+      ].filter(Boolean).join('\n');
+    }
+
+    // iCalendar con hora "flotante" (sin zona): una cita presencial es a las 19 del lugar, no de un huso.
+    function ics(c, ahora) {
+      const esc = (s) => s.replace(/[\\;,]/g, (x) => '\\' + x).replace(/\n/g, '\\n');
+      const f = c.fecha.replaceAll('-', '');
+      const stamp = ahora.toISOString().replace(/[-:]|\.\d+/g, '');
+      let inicio, fin;
+      if (c.hora) {
+        const [h, mi] = c.hora.split(':').map(Number);
+        const [y, m, d] = c.fecha.split('-').map(Number);
+        const t = new Date(Date.UTC(y, m - 1, d, h + 1, mi)); // ponytail: dura 1 h fija; sumar campo "hasta" si se pide
+        inicio = `DTSTART:${f}T${c.hora.replace(':', '')}00`;
+        fin = `DTEND:${t.toISOString().slice(0, 16).replace(/[-:]/g, '')}00`;
+      } else {
+        const [y, m, d] = c.fecha.split('-').map(Number);
+        inicio = `DTSTART;VALUE=DATE:${f}`;
+        fin = `DTEND;VALUE=DATE:${new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10).replaceAll('-', '')}`;
+      }
+      // ponytail: sin plegado de líneas a 75 octetos (RFC 5545); los calendarios comunes lo toleran.
+      return [
+        'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//tools//aqui-y-ahora//ES', 'BEGIN:VEVENT',
+        `UID:${stamp}-${Math.abs(hash(aQuery(c)))}@aqui-y-ahora`, `DTSTAMP:${stamp}`, inicio, fin,
+        `SUMMARY:${esc(c.que || 'Cita')}`,
+        c.donde && `LOCATION:${esc(c.donde)}`,
+        c.nota && `DESCRIPTION:${esc(c.nota)}`,
+        c.lat != null && `GEO:${c.lat};${c.lon}`,
+        'END:VEVENT', 'END:VCALENDAR', '',
+      ].filter(Boolean).join('\r\n');
+    }
+
+    function hash(s) {
+      let h = 0;
+      for (const ch of s) h = (h * 31 + ch.codePointAt(0)) | 0;
+      return h;
+    }
+    // __PURE_END__
+
+    const STORAGE_KEY = 'aqui-y-ahora';
+    const $ = (id) => document.getElementById(id);
+    const CAMPOS = ['que', 'donde', 'fecha', 'hora', 'nota'];
+    const params = new URLSearchParams(location.search);
+    let vieneDeUrl = CAMPOS.some(k => params.has(k));
+    let cita = (() => {
+      if (vieneDeUrl) return normalizar(Object.fromEntries(params));
+      try { return normalizar(JSON.parse(localStorage.getItem(STORAGE_KEY))); } catch { return normalizar(null); }
+    })();
+    let mapa = null, punto = null, noticeTimer, resetArmada = false, resetTimer;
+
+    const link = () => `${location.origin}${location.pathname}?${aQuery(cita)}`;
+
+    function guardar() {
+      if (vieneDeUrl) return; // un link compartido no pisa lo guardado
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cita)); } catch { /* modo privado */ }
+    }
+
+    function aviso(msg) {
+      const n = $('notice');
+      n.textContent = msg;
+      n.classList.remove('d-none');
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => n.classList.add('d-none'), 2200);
+    }
+
+    async function copiar(txt, msg) {
+      try { await navigator.clipboard.writeText(txt); aviso(msg); } catch { aviso('No se pudo copiar: seleccioná el texto a mano'); }
+    }
+
+    function pintarFormulario() {
+      CAMPOS.forEach(k => { $(k).value = cita[k]; });
+    }
+
+    function pintar() {
+      const hay = !vacia(cita);
+      $('vacia').classList.toggle('d-none', hay);
+      $('llena').classList.toggle('d-none', !hay);
+      const poner = (id, txt) => { $(id).textContent = txt; $(id).classList.toggle('d-none', !txt); };
+      poner('v-que', cita.que);
+      poner('v-donde', cita.donde && `📍 ${cita.donde}`);
+      poner('v-cuando', [cita.fecha && `🗓️ ${fechaLarga(cita.fecha)}`, cita.hora && `🕖 ${cita.hora} h`].filter(Boolean).join(' · '));
+      poner('v-nota', cita.nota && `📝 ${cita.nota}`);
+      const falta = cuentaAtras(cita.fecha, new Date());
+      $('v-falta').classList.toggle('d-none', !falta);
+      $('v-falta').firstElementChild.textContent = falta;
+
+      const vista = $('mapa-vista');
+      if (cita.lat != null) {
+        const d = 0.004, src = `https://www.openstreetmap.org/export/embed.html?bbox=${cita.lon - d},${cita.lat - d},${cita.lon + d},${cita.lat + d}&layer=mapnik&marker=${cita.lat},${cita.lon}`;
+        if (vista.src !== src) vista.src = src;
+      }
+      vista.classList.toggle('d-none', cita.lat == null);
+      const mapaUrl = enlaceMapa(cita);
+      $('a-mapa').href = mapaUrl;
+      $('a-mapa').classList.toggle('d-none', !mapaUrl);
+      $('a-ics').classList.toggle('d-none', !cita.fecha);
+
+      const l = link(), texto = textoMensaje(cita, l);
+      $('texto').textContent = hay ? texto : 'Todavía no hay nada para compartir.';
+      $('s-wa').href = `https://wa.me/?text=${encodeURIComponent(texto)}`;
+      $('s-tg').href = `https://t.me/share/url?url=${encodeURIComponent(l)}&text=${encodeURIComponent(textoMensaje(cita, ''))}`;
+      document.title = cita.que ? `${cita.que} · Aquí y ahora` : 'Aquí y ahora — Citas para compartir';
+    }
+
+    // --- Edición ---
+    CAMPOS.forEach(k => $(k).addEventListener('input', () => {
+      cita = normalizar({ ...cita, [k]: $(k).value });
+      guardar();
+      pintar();
+    }));
+
+    // --- Mapa para marcar (Leaflet + OSM), se crea recién al abrirlo ---
+    function ponerPin(lat, lon, centrar) {
+      cita = normalizar({ ...cita, lat, lon });
+      if (punto) punto.setLatLng([cita.lat, cita.lon]);
+      else punto = L.circleMarker([cita.lat, cita.lon], { radius: 9, weight: 3, color: '#dc3545', fillOpacity: 0.6 }).addTo(mapa);
+      if (centrar) mapa.setView([cita.lat, cita.lon], 16);
+      guardar();
+      pintar();
+    }
+
+    $('pin').addEventListener('toggle', () => {
+      if (!$('pin').open) return;
+      if (!window.L) { $('mapa').textContent = 'No se pudo cargar el mapa (¿sin conexión?).'; return; }
+      if (mapa) { mapa.invalidateSize(); return; }
+      // Sin punto: arranca en Buenos Aires; "Donde estoy" lo lleva a tu zona.
+      mapa = L.map('mapa').setView(cita.lat != null ? [cita.lat, cita.lon] : [-34.6037, -58.3816], cita.lat != null ? 16 : 12);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(mapa);
+      if (cita.lat != null) ponerPin(cita.lat, cita.lon, false);
+      mapa.on('click', (e) => ponerPin(e.latlng.lat, e.latlng.lng, false));
+    });
+
+    $('mi-ubicacion').addEventListener('click', () => {
+      if (!navigator.geolocation) { aviso('Este navegador no da la ubicación'); return; }
+      navigator.geolocation.getCurrentPosition(
+        (p) => ponerPin(p.coords.latitude, p.coords.longitude, true),
+        () => aviso('Sin permiso de ubicación: marcá el punto a mano'),
+        { enableHighAccuracy: true, timeout: 10000 },
+      );
+    });
+
+    $('quitar-pin').addEventListener('click', () => {
+      if (punto) { punto.remove(); punto = null; }
+      cita = { ...cita, lat: null, lon: null };
+      guardar();
+      pintar();
+    });
+
+    // --- Compartir ---
+    const sinDatos = () => { if (vacia(cita)) { aviso('Primero completá la cita'); return true; } return false; };
+    const bloquearVacio = (e) => { if (sinDatos()) e.preventDefault(); };
+    $('s-wa').addEventListener('click', bloquearVacio);
+    $('s-tg').addEventListener('click', bloquearVacio);
+    $('s-texto').addEventListener('click', () => sinDatos() || copiar(textoMensaje(cita, link()), 'Texto copiado'));
+    $('s-link').addEventListener('click', () => sinDatos() || copiar(link(), 'Link copiado'));
+    $('copiar-link-top').addEventListener('click', () => sinDatos() || copiar(link(), 'Link copiado'));
+    if (navigator.share) {
+      $('s-nativo').classList.remove('d-none');
+      $('s-nativo').addEventListener('click', () => {
+        if (sinDatos()) return;
+        navigator.share({ title: cita.que || 'Cita', text: textoMensaje(cita, ''), url: link() }).catch(() => { /* cancelado */ });
+      });
+    }
+
+    $('a-ics').addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([ics(cita, new Date())], { type: 'text/calendar' }));
+      a.download = `${(cita.que || 'cita').replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}.ics`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+
+    // --- Reiniciar (dos toques) ---
+    const resetBtn = $('reset');
+    function resetDesarmar() { resetArmada = false; resetBtn.textContent = '🗑️ Reiniciar'; resetBtn.classList.remove('btn-danger'); resetBtn.classList.add('btn-outline-secondary'); }
+    resetBtn.addEventListener('click', () => {
+      if (!resetArmada) { resetArmada = true; resetBtn.textContent = '¿Seguro? Tocá de nuevo'; resetBtn.classList.remove('btn-outline-secondary'); resetBtn.classList.add('btn-danger'); clearTimeout(resetTimer); resetTimer = setTimeout(resetDesarmar, 5000); return; }
+      clearTimeout(resetTimer); resetDesarmar();
+      try { localStorage.removeItem(STORAGE_KEY); } catch { /* modo privado */ }
+      history.replaceState(null, '', location.pathname);
+      vieneDeUrl = false;
+      cita = normalizar(null);
+      if (punto) { punto.remove(); punto = null; }
+      $('editor').open = true;
+      pintarFormulario();
+      pintar();
+    });
+
+    // --- Tema ---
+    (() => {
+      const root = document.documentElement, btn = $('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(root.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+
+    // Quien abre un link compartido ve la cita primero; el editor queda plegado.
+    if (vieneDeUrl && !vacia(cita)) $('editor').open = false;
+    pintarFormulario();
+    pintar();
+  </script>
+</body>
+</html>

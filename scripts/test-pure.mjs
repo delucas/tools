@@ -417,6 +417,50 @@ const CASOS = {
     ],
   },
 
+  ukelele: {
+    exportar: ['AFINACIONES', 'frecuencia', 'cents', 'nombreDe', 'cuerdaCercana', 'detectar', 'normalizar'],
+    pruebas: (t) => {
+      const sr = 48000;
+      const onda = (f, armonicos = [1]) => Float32Array.from({ length: 2048 }, (_, i) =>
+        armonicos.reduce((s, a, k) => s + a * Math.sin(2 * Math.PI * f * (k + 1) * i / sr), 0) * 0.3);
+      return [
+        ['frecuencia, cents y nombres', () => {
+          assert.equal(t.frecuencia(69), 440);
+          assert.ok(Math.abs(t.frecuencia(60) - 261.63) < 0.01);
+          assert.ok(Math.abs(t.frecuencia(69, 442) - 442) < 1e-9);
+          assert.ok(Math.abs(t.cents(t.frecuencia(70), 440) - 100) < 1e-9);
+          assert.equal(t.nombreDe(67), 'Sol4');
+          assert.equal(t.nombreDe(55), 'Sol3');
+        }],
+        ['cuerdaCercana: elige la cuerda y el desvío', () => {
+          const m = t.AFINACIONES.estandar.midis;
+          assert.equal(t.cuerdaCercana(392, m).indice, 0);
+          const c = t.cuerdaCercana(325, m);
+          assert.equal(c.indice, 2);
+          assert.ok(c.cents < -20 && c.cents > -30);
+          assert.equal(t.cuerdaCercana(196, t.AFINACIONES.grave.midis).indice, 0);
+        }],
+        ['detectar: senos puros y con armónicos fuertes, sin errores de octava', () => {
+          for (const f of [146.83, 196, 261.63, 329.63, 440, 493.88]) {
+            assert.ok(Math.abs(t.cents(t.detectar(onda(f), sr), f)) < 2, `seno ${f}`);
+            assert.ok(Math.abs(t.cents(t.detectar(onda(f, [0.6, 1, 0.5, 0.3]), sr), f)) < 2, `armónicos ${f}`);
+          }
+        }],
+        ['detectar: silencio y ruido devuelven null', () => {
+          assert.equal(t.detectar(new Float32Array(2048), sr), null);
+          let x = 1;
+          const ruido = Float32Array.from({ length: 2048 }, () => ((x = (x * 16807) % 2147483647) / 2147483647 - 0.5));
+          assert.equal(t.detectar(ruido, sr), null);
+        }],
+        ['normalizar: valores fuera de rango vuelven al default', () => {
+          assert.deepEqual(plano(t.normalizar(null)), { afinacion: 'estandar', la: 440 });
+          assert.deepEqual(plano(t.normalizar({ afinacion: 'grave', la: '442' })), { afinacion: 'grave', la: 442 });
+          assert.deepEqual(plano(t.normalizar({ afinacion: 'x', la: 1000 })), { afinacion: 'estandar', la: 440 });
+        }],
+      ];
+    },
+  },
+
   'taller-pdf': {
     exportar: ['parsearRango', 'trozos', 'intercalar'],
     pruebas: (t) => [

@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%E2%8F%B0%3C/text%3E%3C/svg%3E">
+  <title>Crontab — Armá y entendé entradas de cron</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.5.42/vue.global.prod.min.js"
+    integrity="sha512-PREsKi18CyKMgwXMJWtvkzinqjiN0znVfDovmVadp7pKiUpyNGtq7bD2fKElDBmdfH4DGJz8pmAdgihN8NZ8TQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <style>
+    [v-cloak] { display: none; }
+    #app input { font-size: 16px; }
+    .linea-cron { word-break: break-all; white-space: pre-wrap; }
+    .mapa { display: grid; gap: 2px; min-width: 540px; font-size: .65rem; }
+    .mapa-hora, .mapa-dia { color: var(--bs-secondary-color); text-align: center; line-height: 1.7; }
+    .mapa-dia { text-align: right; padding-right: .25rem; white-space: nowrap; }
+    .mapa-celda { aspect-ratio: 1; min-height: .55rem; border-radius: 2px; background: var(--bs-tertiary-bg); }
+    .mapa-celda.n1 { background: rgba(13, 110, 253, .22); }
+    .mapa-celda.n2 { background: rgba(13, 110, 253, .45); }
+    .mapa-celda.n3 { background: rgba(13, 110, 253, .7); }
+    .mapa-celda.n4 { background: rgba(13, 110, 253, 1); }
+    .preview-linea { background: var(--bs-tertiary-bg); border-radius: var(--bs-border-radius); padding: .6rem .75rem; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+    p.signature { font-size: 0.8em; }
+  </style>
+</head>
+<body>
+  <main id="app" class="container py-4" v-cloak>
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">⏰ Crontab</h1>
+        <p class="text-body-secondary mb-0">Armá entradas de cron, mirá cuándo se van a ejecutar y copialas listas para pegar.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-outline-secondary btn-sm" type="button" @click="share">{{ shared ? '¡Copiado!' : '🔗 Compartir' }}</button>
+        <button class="btn btn-sm" :class="resetArmed ? 'btn-danger' : 'btn-outline-secondary'" type="button" @click="reset">{{ resetArmed ? '¿Seguro? Tocá de nuevo' : '🗑️ Reiniciar' }}</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">1. Programación</h2>
+
+        <div class="d-flex flex-wrap gap-2 mb-3" aria-label="Plantillas rápidas">
+          <button v-for="p in PRESETS" :key="p.etiqueta" class="btn btn-sm btn-outline-secondary" type="button"
+            :class="{ active: campos.join(' ') === p.expr }" @click="aplicarPreset(p.expr)">{{ p.etiqueta }}</button>
+        </div>
+
+        <div class="row g-2 mb-3">
+          <div v-for="(f, i) in CAMPOS" :key="f.clave" class="col-6 col-md-4 col-lg">
+            <label :for="'campo-' + f.clave" class="form-label small mb-1">{{ f.etiqueta }}</label>
+            <input :id="'campo-' + f.clave" v-model.trim="campos[i]" class="form-control font-monospace" type="text"
+              autocomplete="off" spellcheck="false" :placeholder="f.ejemplo"
+              :class="{ 'is-invalid': erroresCampos[i] }" :aria-invalid="erroresCampos[i] ? 'true' : 'false'">
+            <div v-if="erroresCampos[i]" class="invalid-feedback">{{ erroresCampos[i] }}</div>
+            <div v-else class="form-text">{{ f.ayuda }}</div>
+          </div>
+        </div>
+
+        <div class="row g-2 mb-3">
+          <div class="col-12 col-lg-8">
+            <label for="comando" class="form-label small mb-1">Comando</label>
+            <input id="comando" v-model.trim="comando" class="form-control font-monospace" type="text" autocomplete="off" spellcheck="false"
+              placeholder="ej: /home/usuario/scripts/respaldo.sh >> /var/log/respaldo.log 2>&1">
+          </div>
+          <div class="col-12 col-lg-4">
+            <label for="nota" class="form-label small mb-1">Nota o comentario <span class="text-body-secondary">(opcional)</span></label>
+            <input id="nota" v-model.trim="nota" class="form-control" type="text" maxlength="120" autocomplete="off" placeholder="ej: respaldo nocturno">
+          </div>
+        </div>
+
+        <div class="preview-linea mb-2">
+          <div class="small text-body-secondary mb-1">Línea para el crontab</div>
+          <code class="linea-cron d-block">{{ linea || '—' }}</code>
+          <div v-if="!parsed.ok" class="text-danger small mt-2" role="alert">{{ parsed.error }}</div>
+          <div v-else-if="!comando" class="text-warning-emphasis small mt-2">Escribí un comando para completar la entrada.</div>
+          <div v-else class="small mt-2">{{ descripcion }}</div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+          <button class="btn btn-primary" type="button" :disabled="!linea" @click="copiarLinea">📋 Copiar línea</button>
+          <button class="btn btn-outline-primary" type="button" :disabled="!linea" @click="agregar">➕ Agregar a mi lista</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2">
+          <h2 class="h6 mb-0">2. Próximas ejecuciones</h2>
+          <span class="small text-body-secondary">Hora local de este dispositivo</span>
+        </div>
+
+        <div v-if="parsed.ok" class="row g-3">
+          <div class="col-12 col-lg-5">
+            <p v-if="!proximas.length" class="small text-body-secondary mb-0">Nunca se ejecuta con esta combinación (por ejemplo, 31 de febrero).</p>
+            <ol v-else class="mb-0 small">
+              <li v-for="f in proximas" :key="f.iso" class="mb-1"><span class="font-monospace">{{ f.texto }}</span> <span class="text-body-secondary">· {{ f.relativo }}</span></li>
+            </ol>
+          </div>
+          <div class="col-12 col-lg-7">
+            <div class="small text-body-secondary mb-1">Ejecuciones por hora en los próximos 7 días</div>
+            <div class="table-responsive">
+              <div class="mapa" :style="{ gridTemplateColumns: '3.4rem repeat(24, minmax(0.55rem, 1fr))' }">
+                <div></div>
+                <div v-for="h in 24" :key="h" class="mapa-hora">{{ h - 1 }}</div>
+                <template v-for="fila in mapa" :key="fila.clave">
+                  <div class="mapa-dia">{{ fila.etiqueta }}</div>
+                  <div v-for="c in fila.celdas" :key="c.hora" class="mapa-celda" :class="'n' + c.nivel" :title="c.titulo"></div>
+                </template>
+              </div>
+            </div>
+            <div class="d-flex align-items-center gap-2 small text-body-secondary mt-1" aria-hidden="true">
+              <span>menos</span>
+              <span class="mapa-celda d-inline-block" style="width: .8rem; height: .8rem; aspect-ratio: auto"></span>
+              <span class="mapa-celda n1 d-inline-block" style="width: .8rem; height: .8rem; aspect-ratio: auto"></span>
+              <span class="mapa-celda n2 d-inline-block" style="width: .8rem; height: .8rem; aspect-ratio: auto"></span>
+              <span class="mapa-celda n3 d-inline-block" style="width: .8rem; height: .8rem; aspect-ratio: auto"></span>
+              <span class="mapa-celda n4 d-inline-block" style="width: .8rem; height: .8rem; aspect-ratio: auto"></span>
+              <span>más</span>
+            </div>
+          </div>
+        </div>
+        <p v-else class="small text-body-secondary mb-0">Corregí la expresión para ver las próximas ejecuciones.</p>
+      </div>
+    </section>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-3">
+          <h2 class="h6 mb-0">3. Mi crontab <span class="badge text-bg-secondary fw-normal">{{ entradas.length }}</span></h2>
+          <button class="btn btn-outline-secondary btn-sm" type="button" :disabled="!entradas.length" @click="copiarTodo">📋 Copiar todo</button>
+        </div>
+
+        <p v-if="!entradas.length" class="small text-body-secondary mb-0">Todavía no guardaste entradas. Armá una arriba y tocá <strong>➕ Agregar a mi lista</strong>.</p>
+        <div v-else class="list-group">
+          <div v-for="e in entradas" :key="e.id" class="list-group-item">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+              <div class="flex-grow-1" style="min-width: 0">
+                <code class="linea-cron d-block">{{ lineaDe(e) }}</code>
+                <div class="small text-body-secondary mt-1">{{ describirEntrada(e) }}</div>
+                <div v-if="e.nota" class="small text-body-secondary mt-1">📝 {{ e.nota }}</div>
+              </div>
+              <div class="d-flex flex-wrap gap-2">
+                <button class="btn btn-outline-secondary btn-sm" type="button" @click="copiar(lineaDe(e), 'Línea copiada.')">📋 Copiar</button>
+                <button class="btn btn-outline-danger btn-sm" type="button" :aria-label="'Quitar ' + lineaDe(e)" @click="quitar(e.id)">✖ Quitar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-2">📖 Ayuda rápida</h2>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle small mb-2">
+            <thead>
+              <tr><th>Campo</th><th>Valores</th><th>Ejemplos</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Minuto</td><td>0–59</td><td><code>*/5</code> cada 5 · <code>0,30</code> en punto y media</td></tr>
+              <tr><td>Hora</td><td>0–23</td><td><code>9-17</code> de 9 a 17 · <code>*/2</code> cada 2 horas</td></tr>
+              <tr><td>Día del mes</td><td>1–31</td><td><code>1,15</code> días 1 y 15</td></tr>
+              <tr><td>Mes</td><td>1–12 o <code>ENE…DIC</code></td><td><code>1-6</code> de enero a junio</td></tr>
+              <tr><td>Día de la semana</td><td>0–7 (<code>0</code> y <code>7</code> = domingo) o <code>DOM…SAB</code></td><td><code>1-5</code> de lunes a viernes</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small text-body-secondary mb-0">Se aceptan listas con <code>,</code>, rangos con <code>-</code> y pasos con <code>/</code>. También las macros <code>@hourly</code>, <code>@daily</code>, <code>@weekly</code>, <code>@monthly</code> y <code>@yearly</code>. Si el día del mes y el día de la semana están restringidos a la vez, cron ejecuta cuando coincide <em>cualquiera</em> de los dos.</p>
+      </div>
+    </section>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿De dónde viene el nombre “cron”?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">De <em>chronos</em>, la palabra griega para tiempo. El demonio se llama <code>cron</code> y el archivo con tareas programadas, <code>crontab</code> (por <em>cron table</em>).</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Por qué son cinco campos y no uno?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Cada campo describe una parte de la fecha de forma independiente: minuto, hora, día del mes, mes y día de la semana. La próxima ejecución es el primer instante que cumple los cinco a la vez.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿Qué pasa si pongo <code>0 0 1 * 1</code>?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Con día del mes y día de la semana restringidos, cron los combina con <strong>O</strong>: se ejecuta el día 1 de cada mes y además todos los lunes, no solo cuando caen juntos.</p>
+        </details>
+      </div>
+    </section>
+
+    <div v-if="notice" class="alert alert-success py-2 alert-flotante" role="status">{{ notice }}</div>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script>
+    // __PURE_START__
+    const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+    const DIAS_PLURAL = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
+    const DIAS_CORTOS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    const NOMBRES_MES = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+    const NOMBRES_DOW = { SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 };
+    const MACROS = { '@yearly': '0 0 1 1 *', '@annually': '0 0 1 1 *', '@monthly': '0 0 1 * *', '@weekly': '0 0 * * 0', '@daily': '0 0 * * *', '@midnight': '0 0 * * *', '@hourly': '0 * * * *' };
+    const DEFS = [
+      { nombre: 'minuto', min: 0, max: 59, tipo: 'num' },
+      { nombre: 'hora', min: 0, max: 23, tipo: 'num' },
+      { nombre: 'día del mes', min: 1, max: 31, tipo: 'num' },
+      { nombre: 'mes', min: 1, max: 12, tipo: 'mes' },
+      { nombre: 'día de la semana', min: 0, max: 7, tipo: 'dow' },
+    ];
+
+    function valorToken(s, tipo) {
+      if (/^\d+$/.test(s)) return Number(s);
+      const up = s.toUpperCase();
+      if (tipo === 'mes' && NOMBRES_MES[up] !== undefined) return NOMBRES_MES[up];
+      if (tipo === 'dow' && NOMBRES_DOW[up] !== undefined) return NOMBRES_DOW[up];
+      return null;
+    }
+
+    function parseCampo(texto, min, max, tipo) {
+      const raw = String(texto ?? '').trim();
+      if (!raw) return { error: 'No puede quedar vacío.' };
+      const valores = new Set();
+      for (const parte of raw.split(',')) {
+        const p = parte.trim();
+        if (!p) return { error: `Hay una coma sobrante en "${raw}".` };
+        const trozos = p.split('/');
+        if (trozos.length > 2) return { error: `Demasiadas "/" en "${p}".` };
+        const [base, pasoStr] = trozos;
+        let paso = 1;
+        if (pasoStr !== undefined) {
+          if (!/^\d+$/.test(pasoStr) || Number(pasoStr) < 1) return { error: `El paso de "${p}" debe ser un entero mayor que 0.` };
+          paso = Number(pasoStr);
+        }
+        let a, b;
+        if (base === '*') { a = min; b = max; }
+        else if (base.includes('-')) {
+          const r = base.split('-');
+          if (r.length !== 2) return { error: `Rango inválido en "${p}".` };
+          a = valorToken(r[0], tipo); b = valorToken(r[1], tipo);
+          if (a === null || b === null) return { error: `Valor no reconocido en "${p}".` };
+        } else {
+          a = valorToken(base, tipo);
+          if (a === null) return { error: `Valor no reconocido en "${p}".` };
+          b = pasoStr !== undefined ? max : a;
+        }
+        if (a < min || a > max || b < min || b > max) return { error: `"${p}" se sale del rango ${min}–${max}.` };
+        if (a > b) return { error: `El rango de "${p}" está invertido.` };
+        for (let v = a; v <= b; v += paso) {
+          const normal = tipo === 'dow' && v === 7 ? 0 : v;
+          valores.add(normal);
+        }
+      }
+      return { valores: [...valores].sort((x, y) => x - y) };
+    }
+
+    function parseCron(expr) {
+      let raw = String(expr ?? '').trim();
+      if (raw.startsWith('@')) {
+        const macro = MACROS[raw.toLowerCase()];
+        if (!macro) return { ok: false, error: `Macro desconocido: ${raw}.` };
+        raw = macro;
+      }
+      const partes = raw.split(/\s+/).filter(Boolean);
+      if (partes.length !== 5) return { ok: false, error: 'La expresión necesita 5 campos: minuto, hora, día del mes, mes y día de la semana.' };
+      const campos = [];
+      const estrellas = [];
+      for (let i = 0; i < 5; i++) {
+        const def = DEFS[i];
+        const r = parseCampo(partes[i], def.min, def.max, def.tipo);
+        if (r.error) return { ok: false, error: `Campo "${def.nombre}": ${r.error.toLowerCase()}`, indice: i, campos };
+        campos.push(r.valores);
+        estrellas.push(partes[i].startsWith('*'));
+      }
+      return { ok: true, campos, estrellas, texto: partes.join(' ') };
+    }
+
+    function unirLista(items, conj = 'y') {
+      if (items.length <= 1) return items[0] || '';
+      if (items.length === 2) return `${items[0]} ${conj} ${items[1]}`;
+      return `${items.slice(0, -1).join(', ')} ${conj} ${items[items.length - 1]}`;
+    }
+
+    function esContiguo(arr) {
+      return arr.every((v, i) => i === 0 || v === arr[i - 1] + 1);
+    }
+
+    function textoDiasSemana(dows) {
+      if (dows.length === 5 && dows.join(',') === '1,2,3,4,5') return 'de lunes a viernes';
+      if (dows.length === 1) return `los ${DIAS_PLURAL[dows[0]]}`;
+      if (dows.length > 2 && esContiguo(dows)) return `de ${DIAS[dows[0]]} a ${DIAS[dows[dows.length - 1]]}`;
+      return `los ${unirLista(dows.map(d => DIAS_PLURAL[d]))}`;
+    }
+
+    function textoDiasMes(doms) {
+      if (doms.length === 1) return `el día ${doms[0]} de cada mes`;
+      if (doms.length > 2 && esContiguo(doms)) return `los días ${doms[0]} al ${doms[doms.length - 1]} de cada mes`;
+      return `los días ${unirLista(doms.map(String))} de cada mes`;
+    }
+
+    function describirCron(campos, estrellas) {
+      const [mins, horas, doms, meses, dows] = campos;
+      const todosMin = mins.length === 60, todasHoras = horas.length === 24;
+      const todosDom = doms.length === 31, todosDow = dows.length === 7, todosMes = meses.length === 12;
+      const hhmm = (h, m) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      let tiempo;
+      if (todosMin && todasHoras) {
+        tiempo = 'cada minuto';
+      } else if (todosMin) {
+        tiempo = horas.length === 1
+          ? `cada minuto durante la hora ${String(horas[0]).padStart(2, '0')}`
+          : `cada minuto durante las horas ${unirLista(horas.map(h => String(h).padStart(2, '0')))}`;
+      } else if (todasHoras) {
+        if (mins.length === 1) tiempo = `en el minuto ${mins[0]} de cada hora`;
+        else {
+          const dif = mins.length > 1 ? mins[1] - mins[0] : 0;
+          const paso = dif > 1 && mins.every((v, i) => i === 0 || v - mins[i - 1] === dif) ? dif : 0;
+          tiempo = mins[0] === 0 && paso > 1 && 60 % paso === 0
+            ? `cada ${paso} minutos`
+            : `en los minutos ${unirLista(mins.map(String))} de cada hora`;
+        }
+      } else {
+        const combos = mins.length * horas.length;
+        if (combos <= 8) {
+          const hs = [];
+          for (const h of horas) for (const m of mins) hs.push(hhmm(h, m));
+          tiempo = `a las ${unirLista(hs)}`;
+        } else if (mins.length === 1 && horas.length > 1) {
+          tiempo = `en el minuto ${mins[0]} de las horas ${unirLista(horas.map(h => String(h).padStart(2, '0')))}`;
+        } else if (horas.length === 1) {
+          tiempo = `en los minutos ${unirLista(mins.map(String))} de la hora ${String(horas[0]).padStart(2, '0')}`;
+        } else {
+          tiempo = `en los minutos ${unirLista(mins.map(String))} de las horas ${unirLista(horas.map(h => String(h).padStart(2, '0')))}`;
+        }
+      }
+      let dia = '';
+      if (!todosDom && !todosDow) dia = `${textoDiasSemana(dows)} o ${textoDiasMes(doms)}`;
+      else if (!todosDom) dia = textoDiasMes(doms);
+      else if (!todosDow) dia = textoDiasSemana(dows);
+      let mes = '';
+      if (!todosMes) mes = `en ${unirLista(meses.map(m => MESES[m - 1]))}`;
+      let frase = `Se ejecuta ${tiempo}`;
+      if (dia) frase += `, ${dia}`;
+      if (mes) frase += `, ${mes}`;
+      return `${frase}.`;
+    }
+
+    function coincideDia(campos, estrellas, fecha) {
+      const [, , doms, meses, dows] = campos;
+      if (!meses.includes(fecha.getMonth() + 1)) return false;
+      const domOk = doms.includes(fecha.getDate());
+      const dowOk = dows.includes(fecha.getDay());
+      const sinDom = estrellas[2], sinDow = estrellas[4];
+      if (sinDom && sinDow) return true;
+      if (sinDom) return dowOk;
+      if (sinDow) return domOk;
+      return domOk || dowOk;
+    }
+
+    function proximasEjecuciones(campos, estrellas, desde, cantidad = 6, maxDias = 366 * 5) {
+      const out = [];
+      const vistos = new Set();
+      const [mins, horas] = campos;
+      const inicio = new Date(desde.getTime());
+      let dia = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate());
+      for (let i = 0; i < maxDias && out.length < cantidad; i++) {
+        if (coincideDia(campos, estrellas, dia)) {
+          for (const h of horas) {
+            for (const m of mins) {
+              const cand = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate(), h, m, 0, 0);
+              if (cand.getTime() > inicio.getTime() && !vistos.has(cand.getTime())) {
+                vistos.add(cand.getTime());
+                out.push(cand);
+                if (out.length >= cantidad) break;
+              }
+            }
+            if (out.length >= cantidad) break;
+          }
+        }
+        dia = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate() + 1);
+      }
+      return out;
+    }
+
+    function contarPorHora(campos, estrellas, fecha) {
+      const [mins, horas] = campos;
+      const res = new Array(24).fill(0);
+      if (!coincideDia(campos, estrellas, fecha)) return res;
+      for (const h of horas) res[h] = mins.length;
+      return res;
+    }
+    // __PURE_END__
+
+    const STORAGE_KEY = 'crontab';
+    const PRESETS = [
+      { etiqueta: 'Cada minuto', expr: '* * * * *' },
+      { etiqueta: 'Cada 5 min', expr: '*/5 * * * *' },
+      { etiqueta: 'Cada 15 min', expr: '*/15 * * * *' },
+      { etiqueta: 'Cada hora', expr: '0 * * * *' },
+      { etiqueta: 'Diario 03:00', expr: '0 3 * * *' },
+      { etiqueta: 'Lun–Vie 09:00', expr: '0 9 * * 1-5' },
+      { etiqueta: 'Lunes 08:30', expr: '30 8 * * 1' },
+      { etiqueta: 'Día 1, 00:00', expr: '0 0 1 * *' },
+      { etiqueta: 'Domingo 00:00', expr: '0 0 * * 0' },
+      { etiqueta: 'Lun–Vie cada 30 min (9–17)', expr: '*/30 9-17 * * 1-5' },
+    ];
+    const CAMPOS = [
+      { clave: 'min', etiqueta: 'Minuto', ejemplo: '0', ayuda: '0–59' },
+      { clave: 'hora', etiqueta: 'Hora', ejemplo: '9', ayuda: '0–23' },
+      { clave: 'dom', etiqueta: 'Día del mes', ejemplo: '*', ayuda: '1–31' },
+      { clave: 'mes', etiqueta: 'Mes', ejemplo: '*', ayuda: '1–12 o ENE–DIC' },
+      { clave: 'dow', etiqueta: 'Día de la semana', ejemplo: '1-5', ayuda: '0–7 (0/7 = dom) o DOM–SAB' },
+    ];
+    const POR_DEFECTO = () => ({ campos: ['0', '9', '*', '*', '1-5'], comando: './respaldar.sh', nota: '' });
+
+    function limpiarEntrada(e) {
+      if (!e || typeof e !== 'object') return null;
+      const campos = Array.isArray(e.campos) ? e.campos.slice(0, 5).map(x => String(x ?? '').trim()) : null;
+      if (!campos || campos.length !== 5 || campos.some(x => !x)) return null;
+      const comando = String(e.comando ?? '').trim();
+      if (!comando) return null;
+      return {
+        id: typeof e.id === 'string' ? e.id : String(Date.now()) + Math.random().toString(36).slice(2, 6),
+        campos, comando, nota: String(e.nota ?? '').trim().slice(0, 120),
+      };
+    }
+
+    function cargarEstado() {
+      const base = { ...POR_DEFECTO(), entradas: [], fromUrl: false };
+      let q;
+      try { q = new URLSearchParams(window.location.search); } catch { q = null; }
+      const s = q?.get('s');
+      if (s) {
+        try {
+          const raw = JSON.parse(s);
+          const campos = Array.isArray(raw?.campos) ? raw.campos.slice(0, 5).map(x => String(x ?? '').trim()) : null;
+          const entradas = (Array.isArray(raw?.entradas) ? raw.entradas : []).map(limpiarEntrada).filter(Boolean);
+          return {
+            campos: campos && campos.length === 5 ? campos : base.campos,
+            comando: typeof raw?.comando === 'string' ? raw.comando.trim() : base.comando,
+            nota: typeof raw?.nota === 'string' ? raw.nota.trim().slice(0, 120) : '',
+            entradas, fromUrl: true,
+          };
+        } catch { /* link inválido: se sigue con lo guardado */ }
+      }
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (raw && typeof raw === 'object') {
+          const campos = Array.isArray(raw.campos) ? raw.campos.slice(0, 5).map(x => String(x ?? '').trim()) : null;
+          return {
+            campos: campos && campos.length === 5 ? campos : base.campos,
+            comando: typeof raw.comando === 'string' ? raw.comando : base.comando,
+            nota: typeof raw.nota === 'string' ? raw.nota.slice(0, 120) : '',
+            entradas: (Array.isArray(raw.entradas) ? raw.entradas : []).map(limpiarEntrada).filter(Boolean),
+            fromUrl: false,
+          };
+        }
+      } catch { /* sin datos o JSON roto */ }
+      return base;
+    }
+
+    const init = cargarEstado();
+    let noticeTimer, resetTimer, relojTimer;
+
+    function formatearFecha(d) {
+      const h = String(d.getHours()).padStart(2, '0'), m = String(d.getMinutes()).padStart(2, '0');
+      return `${DIAS_CORTOS[d.getDay()]} ${String(d.getDate()).padStart(2, '0')} ${MESES_CORTOS[d.getMonth()]} · ${h}:${m}`;
+    }
+
+    function textoRelativo(ms) {
+      const min = Math.round(ms / 60000);
+      if (min < 1) return 'ahora';
+      if (min < 60) return `en ${min} min`;
+      const h = Math.floor(min / 60), r = min % 60;
+      if (h < 48) return r ? `en ${h} h ${r} min` : `en ${h} h`;
+      const d = Math.floor(h / 24), rh = h % 24;
+      return rh ? `en ${d} d ${rh} h` : `en ${d} d`;
+    }
+
+    Vue.createApp({
+      data() {
+        return {
+          campos: init.campos,
+          comando: init.comando,
+          nota: init.nota,
+          entradas: init.entradas,
+          fromUrl: init.fromUrl,
+          PRESETS, CAMPOS,
+          ahora: Date.now(),
+          notice: '', shared: false, resetArmed: false,
+        };
+      },
+      computed: {
+        parsed() { return parseCron(this.campos.join(' ')); },
+        erroresCampos() {
+          if (this.parsed.ok) return [];
+          const errs = new Array(5).fill('');
+          if (this.parsed.indice !== undefined) errs[this.parsed.indice] = this.parsed.error.replace(/^Campo "[^"]+": /, '');
+          return errs;
+        },
+        linea() {
+          return this.parsed.ok && this.comando.trim() ? `${this.parsed.texto} ${this.comando.trim()}` : '';
+        },
+        descripcion() {
+          return this.parsed.ok ? describirCron(this.parsed.campos, this.parsed.estrellas) : '';
+        },
+        proximas() {
+          if (!this.parsed.ok) return [];
+          const ahora = this.ahora;
+          return proximasEjecuciones(this.parsed.campos, this.parsed.estrellas, new Date(ahora), 6).map(d => ({
+            iso: d.getTime(), texto: formatearFecha(d), relativo: textoRelativo(d.getTime() - ahora),
+          }));
+        },
+        mapa() {
+          if (!this.parsed.ok) return [];
+          const hoy = new Date(this.ahora);
+          const filas = [];
+          let max = 1;
+          for (let i = 0; i < 7; i++) {
+            const d = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + i);
+            const cuentas = contarPorHora(this.parsed.campos, this.parsed.estrellas, d);
+            max = Math.max(max, ...cuentas);
+            filas.push({ d, cuentas });
+          }
+          return filas.map(({ d, cuentas }) => ({
+            clave: d.getTime(),
+            etiqueta: `${DIAS_CORTOS[d.getDay()]} ${d.getDate()}`,
+            celdas: cuentas.map((cuenta, hora) => ({
+              hora, cuenta,
+              nivel: cuenta ? Math.max(1, Math.ceil((cuenta / max) * 4)) : 0,
+              titulo: `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]} ${String(hora).padStart(2, '0')}:00 — ${cuenta ? cuenta + ' ejecución(es)' : 'sin ejecuciones'}`,
+            })),
+          }));
+        },
+      },
+      watch: {
+        campos: { deep: true, handler() { this.guardar(); } },
+        comando() { this.guardar(); },
+        nota() { this.guardar(); },
+        entradas: { deep: true, handler() { this.guardar(); } },
+      },
+      mounted() {
+        relojTimer = setInterval(() => { this.ahora = Date.now(); }, 30000);
+      },
+      methods: {
+        guardar() {
+          if (this.fromUrl) return;
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ campos: this.campos, comando: this.comando, nota: this.nota, entradas: this.entradas }));
+          } catch { /* modo privado */ }
+        },
+        aviso(msg) {
+          this.notice = msg;
+          clearTimeout(noticeTimer);
+          noticeTimer = setTimeout(() => { this.notice = ''; }, 2200);
+        },
+        aplicarPreset(expr) {
+          this.campos = expr.split(' ');
+        },
+        lineaDe(e) { return `${e.campos.join(' ')} ${e.comando}`; },
+        describirEntrada(e) {
+          const p = parseCron(e.campos.join(' '));
+          return p.ok ? describirCron(p.campos, p.estrellas) : '';
+        },
+        copiar(txt, mensaje) {
+          const listo = () => this.aviso(mensaje);
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(txt).then(listo, () => this.copiarFallback(txt, mensaje));
+          } else this.copiarFallback(txt, mensaje);
+        },
+        copiarFallback(txt, mensaje) {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = txt;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            ta.remove();
+            if (ok) this.aviso(mensaje);
+            else this.aviso('No se pudo copiar.');
+          } catch { this.aviso('No se pudo copiar.'); }
+        },
+        copiarLinea() {
+          if (this.linea) this.copiar(this.linea, 'Línea copiada.');
+        },
+        agregar() {
+          if (!this.linea) return;
+          const campos = this.parsed.texto.split(' ');
+          const dup = this.entradas.find(e => e.campos.join(' ') === campos.join(' ') && e.comando === this.comando.trim());
+          if (dup) { this.aviso('Esa entrada ya está en tu lista.'); return; }
+          this.entradas.unshift({
+            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+            campos, comando: this.comando.trim(), nota: this.nota.trim(),
+          });
+          this.aviso('Entrada agregada.');
+        },
+        quitar(id) {
+          this.entradas = this.entradas.filter(e => e.id !== id);
+        },
+        copiarTodo() {
+          if (!this.entradas.length) return;
+          const txt = this.entradas.map(e => (e.nota ? `# ${e.nota}\n` : '') + this.lineaDe(e)).join('\n');
+          this.copiar(txt, 'Crontab copiado.');
+        },
+        share() {
+          const url = new URL(window.location.href);
+          url.search = '';
+          // Un solo parámetro JSON: campos, comando, nota y la lista guardada.
+          url.searchParams.set('s', JSON.stringify({ campos: this.campos, comando: this.comando, nota: this.nota, entradas: this.entradas }));
+          const txt = url.toString();
+          const done = ok => { if (ok) { this.shared = true; setTimeout(() => { this.shared = false; }, 1500); } else this.aviso('No se pudo copiar el enlace.'); };
+          if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(() => done(true), () => done(false));
+          else done(false);
+        },
+        reset() {
+          if (!this.resetArmed) {
+            this.resetArmed = true;
+            clearTimeout(resetTimer);
+            resetTimer = setTimeout(() => { this.resetArmed = false; }, 5000);
+            return;
+          }
+          clearTimeout(resetTimer);
+          this.resetArmed = false;
+          const d = POR_DEFECTO();
+          // El watcher no debe volver a guardar los valores por defecto apenas terminado el reset.
+          this.fromUrl = true;
+          this.campos = d.campos;
+          this.comando = d.comando;
+          this.nota = d.nota;
+          this.entradas = [];
+          try { localStorage.removeItem(STORAGE_KEY); } catch { /* modo privado */ }
+          window.history.replaceState(null, '', window.location.pathname);
+          this.$nextTick(() => { this.fromUrl = false; });
+          this.aviso('Todo reiniciado.');
+        },
+      },
+      beforeUnmount() { clearInterval(relojTimer); },
+    }).mount('#app');
+
+    (() => {
+      const root = document.documentElement;
+      const btn = document.getElementById('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(root.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

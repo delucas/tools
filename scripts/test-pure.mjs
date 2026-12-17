@@ -22,6 +22,62 @@ const RAIZ_PATH = fileURLToPath(RAIZ);
 const plano = (valor) => JSON.parse(JSON.stringify(valor));
 
 const CASOS = {
+  crontab: {
+    exportar: ['parseCron', 'describirCron', 'proximasEjecuciones', 'contarPorHora'],
+    pruebas: (t) => [
+      ['parseCron: expresión válida y nombres', () => {
+        const r = t.parseCron('*/15 9-17 * JAN MON-FRI');
+        assert.equal(r.ok, true);
+        assert.deepEqual(plano(r.campos[0]), [0, 15, 30, 45]);
+        assert.deepEqual(plano(r.campos[1]), [9, 10, 11, 12, 13, 14, 15, 16, 17]);
+        assert.deepEqual(plano(r.campos[3]), [1]);
+        assert.deepEqual(plano(r.campos[4]), [1, 2, 3, 4, 5]);
+      }],
+      ['parseCron: domingo 7 y macro', () => {
+        const r = t.parseCron('0 0 * * 7');
+        assert.deepEqual(plano(r.campos[4]), [0]);
+        assert.equal(t.parseCron('@daily').texto, '0 0 * * *');
+        assert.equal(t.parseCron('nada').ok, false);
+        assert.equal(t.parseCron('* * * *').ok, false);
+        assert.equal(t.parseCron('60 * * * *').ok, false);
+        assert.equal(t.parseCron('*/0 * * * *').ok, false);
+      }],
+      ['describirCron: frases básicas', () => {
+        const d = (s) => { const r = t.parseCron(s); return t.describirCron(r.campos, r.estrellas); };
+        assert.equal(d('* * * * *'), 'Se ejecuta cada minuto.');
+        assert.equal(d('*/5 * * * *'), 'Se ejecuta cada 5 minutos.');
+        assert.equal(d('0 9 * * 1-5'), 'Se ejecuta a las 09:00, de lunes a viernes.');
+        assert.match(d('0 0 1 * *'), /el día 1 de cada mes/);
+        assert.match(d('30 8 * * 1'), /los lunes/);
+      }],
+      ['proximasEjecuciones: respeta días y horas', () => {
+        const r = t.parseCron('0 9 * * 1-5');
+        const desde = new Date(2026, 0, 2, 10, 0, 0); // viernes 2 de enero de 2026
+        const prox = t.proximasEjecuciones(r.campos, r.estrellas, desde, 3);
+        assert.equal(prox.length, 3);
+        assert.deepEqual(plano(prox.map(d => [d.getDay(), d.getDate(), d.getHours(), d.getMinutes()])), [
+          [1, 5, 9, 0], [2, 6, 9, 0], [3, 7, 9, 0],
+        ]);
+      }],
+      ['proximasEjecuciones: DOM y DOW se combinan con OR', () => {
+        const r = t.parseCron('0 0 1 * 1');
+        const desde = new Date(2026, 0, 1, 12, 0, 0); // jueves 1 de enero de 2026
+        const prox = t.proximasEjecuciones(r.campos, r.estrellas, desde, 3);
+        assert.deepEqual(plano(prox.map(d => d.getDate())), [5, 12, 19]); // lunes
+        assert.deepEqual(plano(t.proximasEjecuciones(t.parseCron('0 0 31 2 *').campos, t.parseCron('0 0 31 2 *').estrellas, desde, 3)), []);
+      }],
+      ['contarPorHora: distribución por hora', () => {
+        const r = t.parseCron('*/30 9-17 * * 1-5');
+        const vie = new Date(2026, 0, 2); // viernes
+        const sab = new Date(2026, 0, 3); // sábado
+        const cv = t.contarPorHora(r.campos, r.estrellas, vie);
+        assert.equal(cv[9], 2);
+        assert.equal(cv[17], 2);
+        assert.equal(cv[8], 0);
+        assert.equal(t.contarPorHora(r.campos, r.estrellas, sab).reduce((a, b) => a + b, 0), 0);
+      }],
+    ],
+  },
   algolab: {
     exportar: ['suitById', 'cardKey', 'faceLabel', 'buildCardRequest', 'encodeState', 'decodeState'],
     pruebas: (t) => [

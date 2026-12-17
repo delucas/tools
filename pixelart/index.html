@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+  <title>Pixelart — Dibujá pixel art con la paleta Dracula</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.5.42/vue.global.prod.min.js"
+    integrity="sha512-PREsKi18CyKMgwXMJWtvkzinqjiN0znVfDovmVadp7pKiUpyNGtq7bD2fKElDBmdfH4DGJz8pmAdgihN8NZ8TQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <style>
+    [v-cloak] { display: none; }
+    #app input { font-size: 16px; }
+    .lienzo-wrap { max-width: 560px; margin: 0 auto; }
+    canvas.lienzo { display: block; width: 100%; height: auto; aspect-ratio: 1; background: #fff; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; box-shadow: var(--bs-box-shadow); }
+    .paleta { display: flex; flex-wrap: wrap; gap: .4rem; }
+    .swatch { width: 2.25rem; height: 2.25rem; border-radius: var(--bs-border-radius); border: 2px solid var(--bs-border-color); padding: 0; cursor: pointer; flex-shrink: 0; }
+    .swatch.active { outline: 3px solid var(--bs-primary); outline-offset: 2px; }
+    .swatch-blanco { background: #fff !important; color: #666; font-size: 1rem; line-height: 1; }
+    .muestra-color { display: inline-block; width: 1rem; height: 1rem; border-radius: 3px; border: 1px solid var(--bs-border-color); vertical-align: -2px; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+    p.signature { font-size: 0.8em; }
+  </style>
+</head>
+<body>
+  <main id="app" class="container py-4" v-cloak>
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">🎨 Pixelart</h1>
+        <p class="text-body-secondary mb-0">Dibujá cuadradito por cuadradito con la paleta Dracula y copiá el resultado como imagen.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-outline-secondary btn-sm" type="button" @click="share">{{ shared ? '¡Copiado!' : '🔗 Compartir' }}</button>
+        <button class="btn btn-sm" :class="resetArmed ? 'btn-danger' : 'btn-outline-secondary'" type="button" @click="reset">{{ resetArmed ? '¿Seguro? Tocá de nuevo' : '🗑️ Reiniciar' }}</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+
+    <div class="row g-3">
+      <div class="col-12 col-lg-7">
+        <div class="card">
+          <div class="card-body">
+            <div class="lienzo-wrap">
+              <canvas ref="canvas" class="lienzo" width="320" height="320" :aria-label="`Lienzo de ${n} por ${n} para dibujar pixel art`"
+                @pointerdown="iniciarTrazo" @pointermove="moverTrazo" @pointerup="terminarTrazo" @pointercancel="terminarTrazo" @pointerleave="terminarTrazo"
+                @contextmenu.prevent></canvas>
+            </div>
+            <p class="small text-body-secondary text-center mt-2 mb-0">Arrastrá con el mouse o el dedo para pintar varios cuadraditos. Con clic derecho también se borra.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-12 col-lg-5">
+        <section class="card mb-3">
+          <div class="card-body">
+            <h2 class="h6 mb-1">Tamaño</h2>
+            <p class="small text-body-secondary mb-2">Lienzo de {{ n }} × {{ n }} cuadraditos.</p>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+              <button v-for="t in TAMANOS" :key="t" class="btn btn-sm" :class="n === t ? 'btn-primary' : 'btn-outline-secondary'" type="button" @click="cambiarTamano(t)">{{ t }} × {{ t }}</button>
+            </div>
+            <div class="d-flex flex-wrap align-items-end gap-2">
+              <div>
+                <label for="tam-custom" class="form-label small mb-1">Otro tamaño (1 a 64)</label>
+                <input id="tam-custom" v-model.number="tamInput" class="form-control" style="max-width: 8rem" type="number" min="1" max="64" step="1" inputmode="numeric" @change="cambiarTamano(tamInput)">
+              </div>
+              <span class="small text-body-secondary mb-2">Al cambiar se conserva la esquina superior izquierda.</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card mb-3">
+          <div class="card-body">
+            <h2 class="h6 mb-2">Paleta Dracula</h2>
+            <div class="paleta mb-2" role="group" aria-label="Colores de la paleta Dracula">
+              <button v-for="c in PALETA" :key="c.hex" class="swatch" :class="{ active: color === c.hex }" type="button"
+                :style="{ background: c.hex }" :title="`${c.nombre} ${c.hex}`" :aria-label="`${c.nombre} ${c.hex}`" :aria-pressed="color === c.hex" @click="color = c.hex"></button>
+              <button class="swatch swatch-blanco" :class="{ active: color === BLANCO }" type="button" title="Borrar (blanco)"
+                aria-label="Borrar: pintar de blanco" :aria-pressed="color === BLANCO" @click="color = BLANCO">🧽</button>
+            </div>
+            <div class="small text-body-secondary">
+              Pincel: <span class="muestra-color" :style="{ background: color }"></span>
+              <span v-if="color === BLANCO">Borrar (blanco)</span>
+              <span v-else>{{ nombreColor }} <span class="font-monospace">{{ color }}</span></span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card mb-3">
+          <div class="card-body d-flex flex-wrap gap-2">
+            <button class="btn btn-primary" type="button" @click="copiarImagen">📋 Copiar 5 × 5 cm</button>
+            <button class="btn btn-outline-primary" type="button" @click="copiarNormal">📋 Copiar imagen</button>
+            <button class="btn btn-outline-primary" type="button" @click="descargar">⬇️ Descargar PNG</button>
+            <button class="btn" :class="invertido ? 'btn-secondary' : 'btn-outline-secondary'" type="button" :aria-pressed="invertido" @click="invertido = !invertido">{{ invertido ? '🌙 Invertido' : '🌓 Invertir' }}</button>
+            <button class="btn btn-outline-secondary" type="button" :disabled="!historial.length" @click="deshacer">↶ Deshacer</button>
+            <button class="btn btn-outline-secondary" type="button" @click="limpiar">🧹 Limpiar</button>
+          </div>
+        </section>
+
+        <p class="small text-body-secondary mb-3">En modo normal el fondo es blanco y la cuadrícula siempre queda visible; <strong>🌓 Invertir</strong> pasa el fondo a oscuro (Dracula) para pegar la imagen en apps con dark mode, sin cambiar el dibujo. Afecta la vista, las copias y la descarga. <strong>📋 Copiar 5 × 5 cm</strong> usa 189 px de lado (5 cm a 96 ppp) más el metadato <code>pHYs</code>, así se respeta tanto en apps que leen el tamaño físico como en las que asumen 96 ppp; <strong>📋 Copiar imagen</strong> y la descarga mantienen el tamaño en píxeles del lienzo.</p>
+      </div>
+    </div>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Por qué la paleta se llama Dracula?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">La creó Zeno Rocha en 2013 para su tema de editor homónimo. Sus tonos apagados y saturados justo en los acentos buscaban bajar el contraste del texto sin perder legibilidad.</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Cuánto mide un pixel art “de verdad”?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">No hay un tamaño fijo, pero los sprites clásicos solían tener entre 8×8 y 32×32 píxeles: cada cuadradito importa y se nota. Los lienzos de 3×3 a 9×9 sirven más para íconos o patrones mínimos.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿Se puede pegar la imagen copiada en cualquier lado?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Sí, se copia como PNG con fondo blanco y cuadrícula. En navegadores con soporte de portapapeles de imágenes (Chrome, Edge, Safari y Firefox recientes sobre HTTPS o localhost) se pega directo en editores, chats y documentos.</p>
+        </details>
+      </div>
+    </section>
+
+    <div v-if="notice" class="alert alert-success py-2 alert-flotante" role="status">{{ notice }}</div>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script>
+    // Paleta oficial de Dracula, igual que en Swatchbook.
+    const PALETA = [
+      { nombre: 'Background', hex: '#282a36' },
+      { nombre: 'Current Line', hex: '#44475a' },
+      { nombre: 'Foreground', hex: '#f8f8f2' },
+      { nombre: 'Comment', hex: '#6272a4' },
+      { nombre: 'Cyan', hex: '#8be9fd' },
+      { nombre: 'Green', hex: '#50fa7b' },
+      { nombre: 'Orange', hex: '#ffb86c' },
+      { nombre: 'Pink', hex: '#ff79c6' },
+      { nombre: 'Purple', hex: '#bd93f9' },
+      { nombre: 'Red', hex: '#ff5555' },
+      { nombre: 'Yellow', hex: '#f1fa8c' },
+    ];
+    const BLANCO = '#ffffff';
+    const COLOR_DEFECTO = '#bd93f9';
+    const N_DEFECTO = 5;
+    const N_MAX = 64;
+    const GRID = '#9aa2b8';
+    const FONDO_OSCURO = '#282a36';
+    const GRID_OSCURO = '#6272a4';
+    const INVERSION = {
+      '#282a36': '#f8f8f2',
+      '#f8f8f2': '#282a36',
+      '#44475a': '#6272a4',
+      '#6272a4': '#44475a',
+      '#ffffff': '#282a36',
+    };
+    const STORAGE_KEY = 'pixelart';
+    const TAMANOS = [3, 5, 7, 9];
+
+    function hexDePaleta(v) {
+      return typeof v === 'string' && PALETA.some(c => c.hex === v.toLowerCase());
+    }
+
+    function normalizarEstado(raw, fromUrl) {
+      const n = Number.isInteger(raw?.n) && raw.n >= 1 && raw.n <= N_MAX ? raw.n : N_DEFECTO;
+      const fuente = Array.isArray(raw?.celdas) ? raw.celdas : [];
+      const celdas = new Array(n * n).fill(null);
+      for (let i = 0; i < celdas.length; i++) {
+        const v = typeof fuente[i] === 'string' ? fuente[i].toLowerCase() : '';
+        if (hexDePaleta(v)) celdas[i] = v;
+      }
+      const colorRaw = typeof raw?.color === 'string' ? raw.color.toLowerCase() : '';
+      const color = colorRaw === BLANCO || hexDePaleta(colorRaw) ? colorRaw : COLOR_DEFECTO;
+      return { n, celdas, color, invertido: raw?.invertido === true, fromUrl };
+    }
+
+    function cargarEstado() {
+      try {
+        const q = new URLSearchParams(window.location.search);
+        const s = q.get('s');
+        if (s) return normalizarEstado(JSON.parse(s), true);
+      } catch { /* link inválido: se sigue con lo guardado */ }
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (raw && typeof raw === 'object') return normalizarEstado(raw, false);
+      } catch { /* sin datos o JSON roto */ }
+      return { n: N_DEFECTO, celdas: new Array(N_DEFECTO * N_DEFECTO).fill(null), color: COLOR_DEFECTO, invertido: false, fromUrl: false };
+    }
+
+    const init = cargarEstado();
+    let noticeTimer, resetTimer;
+
+    // CRC32 para armar el chunk pHYs del PNG (tamaño físico en centímetros).
+    function crc32(bytes) {
+      let c = 0xffffffff;
+      for (let i = 0; i < bytes.length; i++) {
+        c ^= bytes[i];
+        for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+      }
+      return (c ^ 0xffffffff) >>> 0;
+    }
+
+    // Inserta (o reemplaza) el chunk pHYs: ppm = píxeles por metro.
+    function insertarPhys(png, ppm) {
+      const dv = new DataView(png.buffer, png.byteOffset, png.byteLength);
+      const phys = new Uint8Array(21);
+      const pv = new DataView(phys.buffer);
+      pv.setUint32(0, 9);
+      phys.set([0x70, 0x48, 0x59, 0x73], 4); // "pHYs"
+      pv.setUint32(8, ppm);
+      pv.setUint32(12, ppm);
+      phys[16] = 1; // unidad: metro
+      pv.setUint32(17, crc32(phys.subarray(4, 17)));
+      const partes = [png.subarray(0, 8)];
+      let pos = 8, insertado = false;
+      while (pos < png.length) {
+        const len = dv.getUint32(pos);
+        const tipo = String.fromCharCode(png[pos + 4], png[pos + 5], png[pos + 6], png[pos + 7]);
+        const total = 12 + len;
+        const chunk = png.subarray(pos, pos + total);
+        pos += total;
+        if (tipo === 'pHYs') continue;
+        if (tipo === 'IDAT' && !insertado) { partes.push(phys); insertado = true; }
+        partes.push(chunk);
+      }
+      if (!insertado) partes.push(phys);
+      const res = new Uint8Array(partes.reduce((s, a) => s + a.length, 0));
+      let off = 0;
+      for (const a of partes) { res.set(a, off); off += a.length; }
+      return res;
+    }
+
+    // Dibuja la grilla sobre un contexto: fondo claro u oscuro, celdas y líneas nítidas.
+    function pintarGrilla(ctx, n, celdas, lado, lw, invertido = false) {
+      const cell = lado / n;
+      ctx.fillStyle = invertido ? FONDO_OSCURO : '#ffffff';
+      ctx.fillRect(0, 0, lado, lado);
+      for (let i = 0; i < celdas.length; i++) {
+        if (!celdas[i]) continue;
+        const x = (i % n) * cell, y = Math.floor(i / n) * cell;
+        ctx.fillStyle = invertido ? (INVERSION[celdas[i]] || celdas[i]) : celdas[i];
+        ctx.fillRect(x, y, cell, cell);
+      }
+      ctx.fillStyle = invertido ? GRID_OSCURO : GRID;
+      for (let i = 0; i <= n; i++) {
+        const pos = i === 0 ? 0 : i === n ? lado - lw : Math.round(i * cell - lw / 2);
+        ctx.fillRect(pos, 0, lw, lado);
+        ctx.fillRect(0, pos, lado, lw);
+      }
+    }
+
+    Vue.createApp({
+      data() {
+        return {
+          n: init.n,
+          celdas: init.celdas,
+          color: init.color,
+          invertido: init.invertido,
+          fromUrl: init.fromUrl,
+          tamInput: init.n,
+          historial: [],
+          pintando: false,
+          colorTrazo: null,
+          ultima: null,
+          PALETA, TAMANOS, BLANCO,
+          notice: '', shared: false, resetArmed: false,
+        };
+      },
+      computed: {
+        nombreColor() {
+          const c = PALETA.find(p => p.hex === this.color);
+          return c ? c.nombre : 'Personalizado';
+        },
+      },
+      watch: {
+        n() { this.dibujar(); this.guardar(); },
+        celdas: { deep: true, handler() { this.dibujar(); this.guardar(); } },
+        color() { this.guardar(); },
+        invertido() { this.dibujar(); this.guardar(); },
+      },
+      mounted() {
+        this.dibujar();
+      },
+      methods: {
+        guardar() {
+          if (this.fromUrl) return;
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ n: this.n, celdas: this.celdas, color: this.color, invertido: this.invertido }));
+          } catch { /* modo privado */ }
+        },
+        aviso(msg) {
+          this.notice = msg;
+          clearTimeout(noticeTimer);
+          noticeTimer = setTimeout(() => { this.notice = ''; }, 2400);
+        },
+        dibujar() {
+          const canvas = this.$refs.canvas;
+          if (!canvas) return;
+          const n = this.n;
+          const cell = Math.max(16, Math.floor(1024 / n));
+          const lado = cell * n;
+          if (canvas.width !== lado || canvas.height !== lado) {
+            canvas.width = lado;
+            canvas.height = lado;
+          }
+          const lw = Math.max(1, Math.round(cell / 48));
+          pintarGrilla(canvas.getContext('2d'), n, this.celdas, lado, lw, this.invertido);
+        },
+        guardarHistorial() {
+          this.historial.push({ n: this.n, celdas: this.celdas.slice() });
+          if (this.historial.length > 50) this.historial.shift();
+        },
+        pintarCelda(fila, col) {
+          const i = fila * this.n + col;
+          const valor = this.colorTrazo;
+          if (this.celdas[i] !== valor) this.celdas[i] = valor;
+        },
+        celdaDesdeEvento(ev) {
+          const canvas = this.$refs.canvas;
+          const rect = canvas.getBoundingClientRect();
+          if (!rect.width || !rect.height) return null;
+          const col = Math.floor(((ev.clientX - rect.left) / rect.width) * this.n);
+          const fila = Math.floor(((ev.clientY - rect.top) / rect.height) * this.n);
+          if (col < 0 || col >= this.n || fila < 0 || fila >= this.n) return null;
+          return [fila, col];
+        },
+        iniciarTrazo(ev) {
+          // Botón principal: pinta con el color elegido. Botón derecho: borra (blanco).
+          if (ev.button !== undefined && ev.button !== 0 && ev.button !== 2) return;
+          ev.preventDefault();
+          try { this.$refs.canvas.setPointerCapture(ev.pointerId); } catch { /* sin captura */ }
+          this.guardarHistorial();
+          this.pintando = true;
+          this.colorTrazo = ev.button === 2 || this.color === BLANCO ? null : this.color;
+          this.ultima = null;
+          const celda = this.celdaDesdeEvento(ev);
+          if (celda) {
+            this.pintarCelda(celda[0], celda[1]);
+            this.ultima = celda;
+          }
+        },
+        moverTrazo(ev) {
+          if (!this.pintando) return;
+          ev.preventDefault();
+          const celda = this.celdaDesdeEvento(ev);
+          if (!celda) { this.ultima = null; return; }
+          if (!this.ultima) {
+            this.pintarCelda(celda[0], celda[1]);
+          } else if (celda[0] !== this.ultima[0] || celda[1] !== this.ultima[1]) {
+            // Bresenham para no dejar huecos si el puntero se mueve rápido.
+            let [y0, x0] = this.ultima;
+            const [y1, x1] = celda;
+            const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+            const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+            let err = dx - dy;
+            while (true) {
+              if (x0 !== this.ultima[0] || y0 !== this.ultima[1]) this.pintarCelda(y0, x0);
+              if (x0 === x1 && y0 === y1) break;
+              const e2 = 2 * err;
+              if (e2 > -dy) { err -= dy; x0 += sx; }
+              if (e2 < dx) { err += dx; y0 += sy; }
+            }
+          }
+          this.ultima = celda;
+        },
+        terminarTrazo() {
+          if (!this.pintando) return;
+          this.pintando = false;
+          this.ultima = null;
+        },
+        cambiarTamano(valor) {
+          const nuevo = Number(valor);
+          if (!Number.isInteger(nuevo) || nuevo < 1 || nuevo > N_MAX) {
+            this.tamInput = this.n;
+            this.aviso(`Elegí un tamaño entero entre 1 y ${N_MAX}.`);
+            return;
+          }
+          if (nuevo === this.n) { this.tamInput = this.n; return; }
+          this.guardarHistorial();
+          const viejo = this.n;
+          const celdas = new Array(nuevo * nuevo).fill(null);
+          const m = Math.min(viejo, nuevo);
+          for (let y = 0; y < m; y++) {
+            for (let x = 0; x < m; x++) celdas[y * nuevo + x] = this.celdas[y * viejo + x];
+          }
+          this.n = nuevo;
+          this.celdas = celdas;
+          this.tamInput = nuevo;
+        },
+        deshacer() {
+          const paso = this.historial.pop();
+          if (!paso) return;
+          this.n = paso.n;
+          this.tamInput = paso.n;
+          this.celdas = paso.celdas;
+          this.aviso('Deshecho.');
+        },
+        limpiar() {
+          if (!this.celdas.some(c => c)) { this.aviso('El lienzo ya está vacío.'); return; }
+          this.guardarHistorial();
+          this.celdas = new Array(this.n * this.n).fill(null);
+          this.aviso('Lienzo limpio.');
+        },
+        canvasExportable() {
+          const n = this.n;
+          const cell = Math.max(32, Math.round(960 / n));
+          const lado = cell * n;
+          const canvas = document.createElement('canvas');
+          canvas.width = lado;
+          canvas.height = lado;
+          const lw = Math.max(2, Math.round(cell / 48));
+          pintarGrilla(canvas.getContext('2d'), n, this.celdas, lado, lw, this.invertido);
+          return canvas;
+        },
+        canvasEstandar() {
+          const n = this.n;
+          // 5 cm a 96 ppp (estándar web y de muchas apps) ≈ 189 px. Así también se ve de 5 cm
+          // en lugares que ignoran el pHYs del PNG; con ppm = lado * 20 el pHYs da 5 cm exactos.
+          const lado = Math.max(n, Math.round((5 * 96 / 2.54) / n) * n);
+          const canvas = document.createElement('canvas');
+          canvas.width = lado;
+          canvas.height = lado;
+          const lw = Math.max(1, Math.round((lado / n) / 48));
+          pintarGrilla(canvas.getContext('2d'), n, this.celdas, lado, lw, this.invertido);
+          return { canvas, ppm: lado * 20 };
+        },
+        async copiarPng(png, mensaje) {
+          png.catch(() => {});
+          try {
+            if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('sin soporte');
+            try {
+              await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+            } catch (e) {
+              const blob = await png;
+              await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            }
+            this.aviso(mensaje);
+          } catch {
+            this.aviso('Tu navegador no permitió copiar la imagen. Usá Descargar PNG.');
+          }
+        },
+        copiarImagen() {
+          const { canvas, ppm } = this.canvasEstandar();
+          const png = new Promise((resolve, reject) => {
+            canvas.toBlob(async b => {
+              if (!b) { reject(new Error('png')); return; }
+              try {
+                const bytes = new Uint8Array(await b.arrayBuffer());
+                resolve(new Blob([insertarPhys(bytes, ppm)], { type: 'image/png' }));
+              } catch (err) { reject(err); }
+            }, 'image/png');
+          });
+          return this.copiarPng(png, 'Imagen copiada (5 × 5 cm).');
+        },
+        copiarNormal() {
+          const canvas = this.canvasExportable();
+          const png = new Promise((resolve, reject) => {
+            canvas.toBlob(b => (b ? resolve(b) : reject(new Error('png'))), 'image/png');
+          });
+          return this.copiarPng(png, 'Imagen copiada.');
+        },
+        descargar() {
+          const canvas = this.canvasExportable();
+          canvas.toBlob(blob => {
+            if (!blob) return;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `pixelart-${this.n}x${this.n}.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            this.aviso('PNG descargado.');
+          }, 'image/png');
+        },
+        share() {
+          const url = new URL(window.location.href);
+          url.search = '';
+          url.searchParams.set('s', JSON.stringify({ n: this.n, celdas: this.celdas, color: this.color, invertido: this.invertido }));
+          const txt = url.toString();
+          const done = ok => { if (ok) { this.shared = true; setTimeout(() => { this.shared = false; }, 1500); } else this.aviso('No se pudo copiar el enlace.'); };
+          if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(() => done(true), () => done(false));
+          else done(false);
+        },
+        reset() {
+          if (!this.resetArmed) {
+            this.resetArmed = true;
+            clearTimeout(resetTimer);
+            resetTimer = setTimeout(() => { this.resetArmed = false; }, 5000);
+            return;
+          }
+          clearTimeout(resetTimer);
+          this.resetArmed = false;
+          // Evita que los watchers vuelvan a guardar los valores por defecto tras el reset.
+          this.fromUrl = true;
+          this.n = N_DEFECTO;
+          this.tamInput = N_DEFECTO;
+          this.celdas = new Array(N_DEFECTO * N_DEFECTO).fill(null);
+          this.color = COLOR_DEFECTO;
+          this.invertido = false;
+          this.historial = [];
+          this.pintando = false;
+          this.ultima = null;
+          try { localStorage.removeItem(STORAGE_KEY); } catch { /* modo privado */ }
+          window.history.replaceState(null, '', window.location.pathname);
+          this.$nextTick(() => { this.fromUrl = false; });
+          this.aviso('Todo reiniciado.');
+        },
+      },
+    }).mount('#app');
+
+    (() => {
+      const root = document.documentElement;
+      const btn = document.getElementById('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(root.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

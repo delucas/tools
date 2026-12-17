@@ -67,6 +67,7 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`ukelele`](./ukelele) | 🎸 Ukelele: afinador por micrófono para las 4 cuerdas (Sol agudo o grave, en Re o barítono), con tono de referencia. |
 | [`aqui-y-ahora`](./aqui-y-ahora) | 📍 Aquí y ahora: armá una cita (qué, dónde y cuándo, con mapa opcional) y compartila por link, WhatsApp, Telegram o calendario. |
 | [`retoque`](./retoque) | ✂️ Retoque: recortá, rotá, redimensioná y convertí imágenes a PNG, JPEG o WebP, viendo cuánto pesan. |
+| [`pixelart`](./pixelart) | 🎨 Pixelart: dibujá pixel art en una grilla con la paleta Dracula, con copia al portapapeles y descarga en PNG. |
 | [`crontab`](./crontab) | ⏰ Crontab: armá entradas de cron, mirá su descripción, próximas ejecuciones y mapa semanal, y copialas listas para pegar. |
 | [`n-muestra`](./n-muestra) | n?: calculá cuántas observaciones necesita tu estudio, para proporciones y medias. |
 | [`p-value`](./p-value) | Inferencia rápida: p-value, valores críticos y decisión sobre H₀. |

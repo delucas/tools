@@ -2,7 +2,29 @@
 
 Próximas herramientas a armar.
 
--
+## IDEAS del 2026-12-18
+
+Revisión del catálogo (76 herramientas). De la lista del 2026-11-21 ya quedaron cerradas: tester de regex (`regexorcista`), códigos de barras (`barras`), toolkit de PDF (`taller-pdf`, `cuadernillo`) y conversor de imágenes (`retoque`).
+
+Hueco más evidente:
+
+1. **Navaja de formatos para programar.** Nada decodifica Base64, ni formatea JSON, ni lee un JWT o una fecha Unix. Una sola herramienta de "pegá algo y mirá qué es": formatear y validar JSON (+ JSON ↔ CSV con puente a `tabletop`), Base64 y URL encode/decode en ambos sentidos, decodificar JWT (encabezado y contenido, sin verificar firma), timestamp Unix ↔ fecha y generar UUID. Dialoga con `clippy`, `fingerprint` y `tabletop`.
+
+Pendientes de la lista anterior, en orden:
+
+2. **Planificador de horarios entre husos**: "si nos juntamos a las 15 en Buenos Aires, ¿qué hora le queda a cada uno?". Puede ser un modo de `clocks`, con salida a `aqui-y-ahora` o `.ics`.
+3. **Graficador y=f(x)** con zoom y export PNG/SVG, completando `calculadora`.
+4. **Correlación y regresión** con dos columnas (Pearson, recta, residuos); puede ser un modo de `stats`.
+5. **Fuerza de contraseñas**: entropía y tiempo estimado de crackeo, complemento de `sauriopass`.
+6. **Citas APA por DOI o URL** (artículos, capítulos, páginas web); hoy `apacalypse` solo resuelve ISBN.
+7. **Probador de gamepad y de pantalla** (píxeles muertos, colores), hermanos de `teclado` y `mouse`.
+8. **Etiquetas tipo Avery** para imprimir, junto a `hojitas` y `grillas`.
+
+Hueco nuevo:
+
+9. **Cuotas vs. contado**: ¿conviene pagar en cuotas o de contado, ajustando por inflación mensual? Cuenta cotidiana en Argentina; encaja con `propinas`, `miti-miti` y `proporciones`, y con el diferencial rioplatense del FODA.
+
+Orden del catálogo: `🔧 Utilidades` creció hasta ser un cajón de sastre; se separó en `💻 Desarrollo`, `🔌 Dispositivos` y `🧰 Día a día` (ver commit correspondiente).
 
 ## Pospuesto en Taller PDF y Cuadernillo
 

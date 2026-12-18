@@ -95,5 +95,6 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`mouse`](./mouse) | 🖱️ Mouse: testeá clicks, CPS, reacción, movimiento, rueda y sensibilidad efectiva. |
 | [`fortaleza`](./fortaleza) | 🏰 Fortaleza: cuánto aguanta tu contraseña, con entropía, patrones detectados y tiempo de crackeo por escenario. |
 | [`joystick`](./joystick) | 🎮 Joystick: probá botones, gatillos y palancas, con deriva, zona muerta, circularidad y vibración. |
+| [`pantalla`](./pantalla) | 🖥️ Pantalla: píxeles muertos, colores, degradés, damero de 1 px y frecuencia de refresco. |
 
 Cada carpeta tiene su propio `README.md` con el detalle de uso.

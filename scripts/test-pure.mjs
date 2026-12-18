@@ -746,6 +746,36 @@ const CASOS = {
       }],
     ],
   },
+
+  pantalla: {
+    exportar: ['mediana', 'estimarHz', 'relacion', 'PRUEBAS'],
+    pruebas: (t) => [
+      ['estimarHz: redondea a frecuencias comunes y cuenta saltos', () => {
+        const r = t.estimarHz([16.7, 16.6, 16.7, 33.4, 16.6]);
+        assert.equal(r.nominal, 60);
+        assert.equal(r.salteados, 1);
+        assert.equal(t.estimarHz(new Array(10).fill(1000 / 144)).nominal, 144);
+        assert.equal(t.estimarHz(new Array(10).fill(1000 / 59.94)).nominal, 60);
+        assert.equal(t.estimarHz(new Array(10).fill(1000 / 63)).nominal, 63);
+        assert.equal(t.estimarHz([]), null);
+        assert.equal(t.mediana([3, 1, 2, 4]), 2.5);
+      }],
+      ['relacion: nombres comunes, orientación y reducción', () => {
+        assert.equal(t.relacion(1920, 1080), '16:9');
+        assert.equal(t.relacion(1080, 1920), '16:9');
+        assert.equal(t.relacion(2560, 1600), '16:10');
+        assert.equal(t.relacion(3440, 1440), '21:9');
+        assert.equal(t.relacion(2340, 1080), '19.5:9');
+        assert.equal(t.relacion(2400, 1080), '20:9');
+        assert.equal(t.relacion(1366, 768), '16:9');
+        assert.equal(t.relacion(1000, 300), '10:3');
+      }],
+      ['PRUEBAS: ids únicos y con ayuda', () => {
+        assert.equal(new Set(t.PRUEBAS.map(p => p.id)).size, t.PRUEBAS.length);
+        assert.ok(t.PRUEBAS.every(p => p.ayuda));
+      }],
+    ],
+  },
 };
 
 const errores = [];

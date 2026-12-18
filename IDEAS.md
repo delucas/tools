@@ -17,7 +17,7 @@ Pendientes de la lista anterior, en orden:
 4. **Correlación y regresión** con dos columnas (Pearson, recta, residuos); puede ser un modo de `stats`.
 5. ~~**Fuerza de contraseñas**~~ ✅ hecha: `fortaleza`.
 6. **Citas APA por DOI o URL** (artículos, capítulos, páginas web); hoy `apacalypse` solo resuelve ISBN.
-7. **Probador de gamepad y de pantalla** (píxeles muertos, colores), hermanos de `teclado` y `mouse`.
+7. ~~**Probador de gamepad y de pantalla**~~ ✅ hechos: `joystick` y `pantalla`.
 8. **Etiquetas tipo Avery** para imprimir, junto a `hojitas` y `grillas`.
 
 Hueco nuevo:

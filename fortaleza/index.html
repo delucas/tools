@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%8F%B0%3C/text%3E%3C/svg%3E">
+  <title>Fortaleza — ¿Cuánto aguanta tu contraseña?</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <style>
+    #pwd { font-size: 1.25rem; }
+    .medidor { height: 0.75rem; }
+    .token { display: inline-flex; flex-direction: column; align-items: center; padding: 0.25rem 0.5rem; border-radius: var(--bs-border-radius); border: 1px solid var(--bs-border-color); }
+    .token code { font-size: 1rem; white-space: pre; color: inherit; }
+    .token small { font-size: 0.7rem; }
+    .token-comun, .token-año { background: var(--bs-danger-bg-subtle); border-color: var(--bs-danger-border-subtle); }
+    .token-secuencia, .token-teclado, .token-repeticion { background: var(--bs-warning-bg-subtle); border-color: var(--bs-warning-border-subtle); }
+    .token-azar { background: var(--bs-success-bg-subtle); border-color: var(--bs-success-border-subtle); }
+    .barra { height: 0.6rem; }
+    p.signature { font-size: 0.8em; }
+  </style>
+</head>
+<body>
+  <main class="container py-4" style="max-width: 720px;">
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">🏰 Fortaleza</h1>
+        <p class="text-body-secondary mb-0">¿Cuánto aguanta tu contraseña? Entropía, patrones y tiempo de crackeo.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-body">
+        <label for="pwd" class="form-label">Contraseña</label>
+        <div class="input-group">
+          <input id="pwd" class="form-control font-monospace" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Escribí o pegá una contraseña">
+          <button id="ver" class="btn btn-outline-secondary" type="button" aria-pressed="false">👁️ Ver</button>
+        </div>
+        <p class="small text-body-secondary mt-2 mb-0">🔒 No sale de tu navegador: no se envía, no se guarda y no queda en el link.</p>
+      </div>
+    </div>
+
+    <div id="vacio" class="alert alert-info" role="note">Escribí una contraseña para ver cuánto resiste. ¿Necesitás una? Generala en <a href="../sauriopass/">🦕 Sauriopass</a>.</div>
+
+    <div id="resultado" class="d-none">
+      <div class="card mb-3">
+        <div class="card-body">
+          <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2">
+            <span id="nivel" class="h4 mb-0"></span>
+            <span><strong id="bits" class="h4"></strong> <span class="text-body-secondary">bits de entropía</span></span>
+          </div>
+          <div class="progress medidor mb-2" role="progressbar" aria-label="Fuerza">
+            <div id="medidor" class="progress-bar"></div>
+          </div>
+          <p id="ingenuo" class="small text-body-secondary mb-0"></p>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-body">
+          <h2 class="h6 mb-3">🧩 Cómo la ve un atacante</h2>
+          <div id="tokens" class="d-flex flex-wrap gap-2 mb-2"></div>
+          <p class="small text-body-secondary mb-0">🟥 palabra conocida o año · 🟨 patrón (secuencia, teclado, repetición) · 🟩 caracteres sin patrón. Debajo de cada parte, los bits que aporta.</p>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-body">
+          <h2 class="h6 mb-3">⏳ Tiempo para adivinarla (en promedio)</h2>
+          <div id="escenarios"></div>
+          <p class="small text-body-secondary mb-0">Escala logarítmica: la barra llena es la edad del universo.</p>
+        </div>
+      </div>
+
+      <div id="consejos-card" class="card mb-3">
+        <div class="card-body">
+          <h2 class="h6 mb-2">💡 Para mejorarla</h2>
+          <ul id="consejos" class="mb-0 small"></ul>
+        </div>
+      </div>
+    </div>
+
+    <p class="small text-body-secondary">Es una estimación: busca patrones comunes (contraseñas populares, años, secuencias, filas del teclado, repeticiones y cambios tipo a→@) y suma lo que aporta cada parte. Un atacante real usa diccionarios mucho más grandes, así que tomalo como un techo.</p>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Qué es un bit de entropía?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Cada bit duplica la cantidad de intentos necesarios. 40 bits son unos 1,1 billones de combinaciones; 41 bits, el doble.</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Por qué importa cómo guarda el sitio la contraseña?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Si se filtra la base, el atacante prueba sin límite en su máquina. Con un hash lento como bcrypt o Argon2 cada intento cuesta caro; con MD5 o SHA-1 puede probar miles de millones por segundo.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿De dónde sale el ejemplo «correct horse battery staple»?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">De la tira 936 de xkcd (2011): cuatro palabras comunes al azar suman unos 44 bits y son más fáciles de recordar que «Tr0ub4dor&3», que ronda los 28.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container pb-4" style="max-width: 720px;">
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </footer>
+
+  <script>
+    // __PURE_START__
+    // Ordenadas aproximadamente por popularidad: el puesto define cuántos bits aporta.
+    const COMUNES = ['123456', 'password', '123456789', '12345678', '12345', 'qwerty', 'abc123', '111111', '1234567', 'iloveyou',
+      '000000', '123123', 'contraseña', 'contrasena', 'admin', '1234567890', '654321', 'teamo', 'tequiero', 'hola',
+      'amor', 'argentina', 'boca', 'bocajuniors', 'river', 'riverplate', 'racing', 'independiente', 'sanlorenzo', 'messi',
+      'maradona', 'futbol', 'football', 'soccer', 'perro', 'gato', 'princesa', 'princess', 'mariposa', 'estrella',
+      'familia', 'dios', 'jesus', 'maria', 'martina', 'sofia', 'santiago', 'mateo', 'lucia', 'juan',
+      'clave', 'secreto', 'bienvenido', 'welcome', 'chocolate', 'corazon', 'angel', 'barcelona', 'realmadrid', 'mexico',
+      'america', 'espana', 'monkey', 'dragon', 'letmein', 'sunshine', 'master', 'shadow', 'superman', 'batman',
+      'pokemon', 'starwars', 'trustno1', 'hello', 'charlie', 'michael', 'jordan', 'hunter', 'baseball', 'freedom',
+      'whatever', 'login', 'pass', 'test', 'user', 'usuario', 'root', 'toor', 'default', 'guest',
+      'invitado', 'qazwsx', '1q2w3e', '1qaz2wsx', 'azerty', 'access', 'secret', 'love', 'internet', 'computer'];
+    const FILAS = ['1234567890', 'qwertyuiop', 'asdfghjklñ', 'zxcvbnm'];
+    const LEET = { '4': 'a', '@': 'a', '3': 'e', '1': 'i', '!': 'i', '0': 'o', '$': 's', '5': 's', '7': 't', '+': 't' };
+    const EDAD_UNIVERSO = 4.35e17; // segundos
+
+    const ESCENARIOS = [
+      { nombre: 'En línea, con límite de intentos', detalle: '100 por hora', tasa: 100 / 3600 },
+      { nombre: 'En línea, sin límite', detalle: '10 por segundo', tasa: 10 },
+      { nombre: 'Base filtrada, hash lento (bcrypt)', detalle: '10 mil por segundo', tasa: 1e4 },
+      { nombre: 'Base filtrada, hash rápido (MD5, SHA-1)', detalle: '10 mil millones por segundo', tasa: 1e10 },
+    ];
+
+    function claseDe(c) {
+      if (/[a-z]/.test(c)) return 'minus';
+      if (/[A-Z]/.test(c)) return 'mayus';
+      if (/[0-9]/.test(c)) return 'digito';
+      if (/[\x20-\x7e]/.test(c)) return 'simbolo';
+      return 'otro';
+    }
+    const TAMAÑO = { minus: 26, mayus: 26, digito: 10, simbolo: 33, otro: 100 };
+
+    // Tamaño del alfabeto que usa la contraseña: la suma de las clases presentes.
+    function alfabeto(pwd) {
+      const clases = new Set([...pwd].map(claseDe));
+      return [...clases].reduce((s, c) => s + TAMAÑO[c], 0);
+    }
+
+    function bitsIngenuos(pwd) {
+      const n = [...pwd].length;
+      return n ? n * Math.log2(alfabeto(pwd)) : 0;
+    }
+
+    const desleet = (s) => [...s.toLowerCase()].map(c => LEET[c] || c).join('');
+
+    function buscarComun(cs, i) {
+      let mejor = null;
+      COMUNES.forEach((w, rango) => {
+        const largo = [...w].length;
+        if (largo < 3 || i + largo > cs.length || (mejor && largo <= mejor.largo)) return;
+        const trozo = cs.slice(i, i + largo).join('');
+        const lower = trozo.toLowerCase();
+        if (lower !== w && desleet(trozo) !== w) return;
+        let bits = Math.log2(rango + 2);
+        if (trozo !== lower) bits += /^[A-ZÑ][^A-ZÑ]*$/.test(trozo) ? 1 : 2;
+        if (lower !== w) bits += 1;
+        mejor = { tipo: 'comun', largo, bits };
+      });
+      return mejor;
+    }
+
+    function buscarRepeticion(cs, i) {
+      let j = i + 1;
+      while (j < cs.length && cs[j] === cs[i]) j++;
+      const largo = j - i;
+      return largo >= 3 ? { tipo: 'repeticion', largo, bits: Math.log2(TAMAÑO[claseDe(cs[i])]) + Math.log2(largo) } : null;
+    }
+
+    function buscarSecuencia(cs, i) {
+      if (i + 2 >= cs.length || !/[a-z0-9]/i.test(cs[i])) return null;
+      const paso = cs[i + 1].charCodeAt(0) - cs[i].charCodeAt(0);
+      if (Math.abs(paso) !== 1) return null;
+      let j = i + 1;
+      while (j < cs.length && claseDe(cs[j]) === claseDe(cs[i]) && cs[j].charCodeAt(0) - cs[j - 1].charCodeAt(0) === paso) j++;
+      const largo = j - i;
+      if (largo < 3) return null;
+      return { tipo: 'secuencia', largo, bits: Math.log2(TAMAÑO[claseDe(cs[i])]) + Math.log2(largo) + (paso < 0 ? 1 : 0) };
+    }
+
+    function buscarTeclado(cs, i) {
+      let mejor = null;
+      for (const fila of FILAS) {
+        for (const f of [fila, [...fila].reverse().join('')]) {
+          const k = f.indexOf(cs[i].toLowerCase());
+          if (k < 0) continue;
+          let j = i;
+          while (j < cs.length && f[k + j - i] === cs[j].toLowerCase()) j++;
+          const largo = j - i;
+          if (largo >= 3 && (!mejor || largo > mejor.largo)) {
+            mejor = { tipo: 'teclado', largo, bits: Math.log2(80) + Math.log2(largo) + (f === fila ? 0 : 1) };
+          }
+        }
+      }
+      return mejor;
+    }
+
+    function buscarAño(cs, i) {
+      return /^(19|20)\d\d$/.test(cs.slice(i, i + 4).join('')) ? { tipo: 'año', largo: 4, bits: Math.log2(200) } : null;
+    }
+
+    // ponytail: búsqueda codiciosa (gana el patrón más largo en cada posición), no la
+    // segmentación óptima de zxcvbn; alcanza para detectar lo obvio.
+    function analizar(pwd) {
+      const cs = [...pwd];
+      const pool = alfabeto(pwd);
+      const tokens = [];
+      let i = 0;
+      while (i < cs.length) {
+        const candidatos = [buscarComun(cs, i), buscarAño(cs, i), buscarRepeticion(cs, i), buscarSecuencia(cs, i), buscarTeclado(cs, i)].filter(Boolean);
+        candidatos.sort((a, b) => b.largo - a.largo || a.bits - b.bits);
+        const m = candidatos[0];
+        if (m) {
+          tokens.push({ tipo: m.tipo, texto: cs.slice(i, i + m.largo).join(''), bits: m.bits });
+          i += m.largo;
+        } else {
+          const ultimo = tokens[tokens.length - 1];
+          if (ultimo && ultimo.tipo === 'azar') { ultimo.texto += cs[i]; ultimo.bits += Math.log2(pool); }
+          else tokens.push({ tipo: 'azar', texto: cs[i], bits: Math.log2(pool) });
+          i++;
+        }
+      }
+      const ingenuo = bitsIngenuos(pwd);
+      const suma = tokens.reduce((s, t) => s + t.bits, 0);
+      return { tokens, ingenuo, bits: Math.min(ingenuo, suma) };
+    }
+
+    const PLURAL = { segundo: 'segundos', minuto: 'minutos', hora: 'horas', 'día': 'días', mes: 'meses', 'año': 'años' };
+    const UNIDADES = [['año', 31557600], ['mes', 2629800], ['día', 86400], ['hora', 3600], ['minuto', 60], ['segundo', 1]];
+
+    function duracion(seg) {
+      if (!isFinite(seg) || seg > EDAD_UNIVERSO) return 'más que la edad del universo';
+      if (seg < 1) return 'al instante';
+      const [unidad, s] = UNIDADES.find(([, s]) => seg >= s);
+      const n = Math.floor(seg / s);
+      if (unidad === 'año' && n >= 1e9) return `${Math.floor(n / 1e9)} mil millones de años`;
+      if (unidad === 'año' && n >= 1e6) return `${Math.floor(n / 1e6)} millones de años`;
+      if (unidad === 'año' && n >= 1e3) return `${Math.floor(n / 1e3)} mil años`;
+      return `${n} ${n === 1 ? unidad : PLURAL[unidad]}`;
+    }
+
+    // Promedio: la mitad del espacio de búsqueda.
+    const segundos = (bits, tasa) => Math.pow(2, bits - 1) / tasa;
+
+    function nivel(bits) {
+      if (bits < 28) return { nombre: 'Muy débil', color: 'danger' };
+      if (bits < 36) return { nombre: 'Débil', color: 'warning' };
+      if (bits < 60) return { nombre: 'Aceptable', color: 'info' };
+      if (bits < 80) return { nombre: 'Fuerte', color: 'success' };
+      return { nombre: 'Muy fuerte', color: 'success' };
+    }
+
+    function consejos(pwd, r) {
+      const tipos = new Set(r.tokens.map(t => t.tipo));
+      const lista = [];
+      if ([...pwd].length < 12) lista.push('Sumá largo: cada carácter extra multiplica los intentos. Apuntá a 12 o más, o a una frase de varias palabras.');
+      if (tipos.has('comun')) lista.push('Tiene una contraseña o palabra de las más usadas: es lo primero que se prueba.');
+      if (r.tokens.some(t => t.tipo === 'comun' && desleet(t.texto) !== t.texto.toLowerCase())) lista.push('Cambiar letras por símbolos (a→@, o→0) no engaña a nadie: los diccionarios ya lo prueban.');
+      if (tipos.has('año')) lista.push('Los años (nacimiento, aniversarios) son fáciles de adivinar.');
+      if (tipos.has('secuencia') || tipos.has('teclado')) lista.push('Evitá secuencias como abc, 123 o qwerty.');
+      if (tipos.has('repeticion')) lista.push('Repetir el mismo carácter casi no suma.');
+      if (r.bits >= 60 && !lista.length) return [];
+      return lista;
+    }
+    // __PURE_END__
+
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      const pwd = $('pwd');
+      const ETIQUETA = { comun: 'conocida', 'año': 'año', repeticion: 'repetición', secuencia: 'secuencia', teclado: 'teclado', azar: 'sin patrón' };
+
+      function barraColor(seg) {
+        if (seg < 86400) return 'bg-danger';
+        if (seg < 31557600) return 'bg-warning';
+        return 'bg-success';
+      }
+
+      function render() {
+        const valor = pwd.value;
+        $('vacio').classList.toggle('d-none', !!valor);
+        $('resultado').classList.toggle('d-none', !valor);
+        if (!valor) return;
+
+        const r = analizar(valor);
+        const n = nivel(r.bits);
+        $('nivel').textContent = n.nombre;
+        $('nivel').className = `h4 mb-0 text-${n.color}-emphasis`;
+        $('bits').textContent = Math.round(r.bits);
+        $('medidor').className = `progress-bar bg-${n.color}`;
+        $('medidor').style.width = `${Math.min(100, r.bits)}%`;
+        $('ingenuo').textContent = Math.round(r.ingenuo) > Math.round(r.bits)
+          ? `Contando solo tipos de caracteres serían ${Math.round(r.ingenuo)} bits; los patrones le restan ${Math.round(r.ingenuo - r.bits)}.`
+          : `${[...valor].length} caracteres de un alfabeto de ${alfabeto(valor)} símbolos, sin patrones que le resten.`;
+
+        $('tokens').replaceChildren(...r.tokens.map(t => {
+          const el = document.createElement('span');
+          el.className = `token token-${t.tipo}`;
+          const code = document.createElement('code');
+          code.textContent = t.texto;
+          const small = document.createElement('small');
+          small.className = 'text-body-secondary';
+          small.textContent = `${ETIQUETA[t.tipo]} · ${t.bits.toFixed(1)}`;
+          el.append(code, small);
+          return el;
+        }));
+
+        $('escenarios').replaceChildren(...ESCENARIOS.map(e => {
+          const seg = segundos(r.bits, e.tasa);
+          const pct = Math.max(1, Math.min(100, Math.log10(seg + 1) / Math.log10(EDAD_UNIVERSO) * 100));
+          const div = document.createElement('div');
+          div.className = 'mb-3';
+          div.innerHTML = `<div class="d-flex flex-wrap justify-content-between gap-2 small"><span><strong></strong> <span class="text-body-secondary"></span></span><span class="fw-semibold"></span></div>
+            <div class="progress barra mt-1"><div class="progress-bar ${barraColor(seg)}" style="width:${pct}%"></div></div>`;
+          const [nombre, detalle] = div.querySelectorAll('strong, .text-body-secondary');
+          nombre.textContent = e.nombre;
+          detalle.textContent = `(${e.detalle})`;
+          div.querySelector('.fw-semibold').textContent = duracion(seg);
+          return div;
+        }));
+
+        const c = consejos(valor, r);
+        $('consejos-card').classList.toggle('d-none', !c.length);
+        $('consejos').replaceChildren(...c.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
+      }
+
+      pwd.addEventListener('input', render);
+      $('ver').addEventListener('click', () => {
+        const ver = pwd.type === 'password';
+        pwd.type = ver ? 'text' : 'password';
+        $('ver').textContent = ver ? '🙈 Ocultar' : '👁️ Ver';
+        $('ver').setAttribute('aria-pressed', String(ver));
+      });
+      pwd.focus();
+      render();
+
+      const root = document.documentElement;
+      const btn = $('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(root.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

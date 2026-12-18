@@ -93,5 +93,6 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`localhostificalo`](./localhostificalo) | 🏠 Localhostificalo: convertí una URL online en su versión local para depurar tus apps. |
 | [`teclado`](./teclado) | ⌨️ Teclado: detectá la distribución de tu teclado y probá que todas las teclas respondan. |
 | [`mouse`](./mouse) | 🖱️ Mouse: testeá clicks, CPS, reacción, movimiento, rueda y sensibilidad efectiva. |
+| [`fortaleza`](./fortaleza) | 🏰 Fortaleza: cuánto aguanta tu contraseña, con entropía, patrones detectados y tiempo de crackeo por escenario. |
 
 Cada carpeta tiene su propio `README.md` con el detalle de uso.

@@ -655,6 +655,58 @@ const CASOS = {
       }],
     ],
   },
+
+  fortaleza: {
+    exportar: ['alfabeto', 'bitsIngenuos', 'analizar', 'duracion', 'segundos', 'nivel', 'consejos'],
+    pruebas: (t) => [
+      ['alfabeto e ingenuos: suma las clases presentes', () => {
+        assert.equal(t.alfabeto('abc'), 26);
+        assert.equal(t.alfabeto('aB3!'), 26 + 26 + 10 + 33);
+        assert.equal(t.alfabeto('ñ'), 100);
+        assert.equal(t.bitsIngenuos(''), 0);
+        assert.equal(t.bitsIngenuos('abcd'), 4 * Math.log2(26));
+      }],
+      ['analizar: contraseñas conocidas, con leet y mayúsculas', () => {
+        const p = t.analizar('password');
+        assert.deepEqual(plano(p.tokens.map(x => x.tipo)), ['comun']);
+        assert.ok(p.bits < 5);
+        const l = t.analizar('P@ssw0rd');
+        assert.deepEqual(plano(l.tokens.map(x => [x.tipo, x.texto])), [['comun', 'P@ssw0rd']]);
+        assert.ok(l.bits > p.bits && l.bits < 10);
+      }],
+      ['analizar: secuencias, teclado, repeticiones y años', () => {
+        const tipos = (s) => plano(t.analizar(s).tokens.map(x => x.tipo));
+        assert.deepEqual(tipos('qwerty123'), ['comun', 'secuencia']);
+        assert.deepEqual(tipos('aaaaaa'), ['repeticion']);
+        assert.deepEqual(tipos('zyxw'), ['secuencia']);
+        assert.deepEqual(tipos('asdfgh'), ['teclado']);
+        assert.deepEqual(tipos('Racing1987!'), ['comun', 'año', 'azar']);
+      }],
+      ['analizar: sin patrones queda la cuenta ingenua', () => {
+        const r = t.analizar('x7#Kq9!mZ2vL');
+        assert.deepEqual(plano(r.tokens.map(x => x.tipo)), ['azar']);
+        assert.equal(r.bits, r.ingenuo);
+        assert.ok(t.analizar('Racing1987!').bits < t.analizar('Racing1987!').ingenuo);
+      }],
+      ['duracion y segundos: unidades, plural y extremos', () => {
+        assert.equal(t.duracion(0.5), 'al instante');
+        assert.equal(t.duracion(1), '1 segundo');
+        assert.equal(t.duracion(150), '2 minutos');
+        assert.equal(t.duracion(86400 * 3), '3 días');
+        assert.equal(t.duracion(31557600 * 2500), '2 mil años');
+        assert.equal(t.duracion(Infinity), 'más que la edad del universo');
+        assert.equal(t.segundos(11, 1), 1024);
+      }],
+      ['nivel y consejos', () => {
+        assert.equal(t.nivel(10).nombre, 'Muy débil');
+        assert.equal(t.nivel(70).nombre, 'Fuerte');
+        assert.equal(t.consejos('x7#Kq9!mZ2vLp3', t.analizar('x7#Kq9!mZ2vLp3')).length, 0);
+        const c = t.consejos('P@ssw0rd', t.analizar('P@ssw0rd'));
+        assert.ok(c.some(x => /a→@/.test(x)));
+        assert.ok(c.some(x => /largo/.test(x)));
+      }],
+    ],
+  },
 };
 
 const errores = [];

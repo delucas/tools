@@ -15,7 +15,7 @@ Pendientes de la lista anterior, en orden:
 2. **Planificador de horarios entre husos**: "si nos juntamos a las 15 en Buenos Aires, ¿qué hora le queda a cada uno?". Puede ser un modo de `clocks`, con salida a `aqui-y-ahora` o `.ics`.
 3. **Graficador y=f(x)** con zoom y export PNG/SVG, completando `calculadora`.
 4. **Correlación y regresión** con dos columnas (Pearson, recta, residuos); puede ser un modo de `stats`.
-5. **Fuerza de contraseñas**: entropía y tiempo estimado de crackeo, complemento de `sauriopass`.
+5. ~~**Fuerza de contraseñas**~~ ✅ hecha: `fortaleza`.
 6. **Citas APA por DOI o URL** (artículos, capítulos, páginas web); hoy `apacalypse` solo resuelve ISBN.
 7. **Probador de gamepad y de pantalla** (píxeles muertos, colores), hermanos de `teclado` y `mouse`.
 8. **Etiquetas tipo Avery** para imprimir, junto a `hojitas` y `grillas`.

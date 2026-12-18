@@ -707,6 +707,45 @@ const CASOS = {
       }],
     ],
   },
+
+  joystick: {
+    exportar: ['esquemaDe', 'etiqueta', 'aplicarZonaMuerta', 'sectorDe', 'registrar', 'circularidad', 'deriva', 'SECTORES'],
+    pruebas: (t) => [
+      ['esquemaDe y etiqueta según fabricante y disposición', () => {
+        assert.equal(t.esquemaDe('DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)'), 'ps');
+        assert.equal(t.esquemaDe('Pro Controller (Vendor: 057e Product: 2009)'), 'nintendo');
+        assert.equal(t.esquemaDe('Xbox Wireless Controller (Vendor: 045e)'), 'xbox');
+        assert.equal(t.etiqueta(0, 'ps', true), '✕');
+        assert.equal(t.etiqueta(7, 'nintendo', true), 'ZR');
+        assert.equal(t.etiqueta(0, 'xbox', false), 'B0');
+        assert.equal(t.etiqueta(25, 'xbox', true), 'B25');
+      }],
+      ['aplicarZonaMuerta: radial y reescalada', () => {
+        assert.deepEqual(plano(t.aplicarZonaMuerta(0.05, 0.05, 0.1)), [0, 0]);
+        assert.deepEqual(plano(t.aplicarZonaMuerta(1, 0, 0.1)), [1, 0]);
+        const [x] = t.aplicarZonaMuerta(0.55, 0, 0.1);
+        assert.ok(Math.abs(x - 0.5) < 1e-9);
+        assert.deepEqual(plano(t.aplicarZonaMuerta(0.3, 0, 0)), [0.3, 0]);
+      }],
+      ['registrar y circularidad: máximo por sector', () => {
+        const s = new Array(t.SECTORES).fill(0);
+        t.registrar(s, 0.1, 0); // cerca del centro: no cuenta
+        assert.deepEqual(plano(t.circularidad(s)), { cobertura: 0, error: null });
+        t.registrar(s, 0.9, 0.01);
+        t.registrar(s, 1, 0.01);
+        t.registrar(s, 0, -1.1);
+        assert.equal(t.sectorDe(1, 0.01), 0);
+        const c = t.circularidad(s);
+        assert.equal(c.cobertura, 2 / t.SECTORES);
+        assert.ok(c.error > 0.04 && c.error < 0.06);
+      }],
+      ['deriva: umbrales', () => {
+        assert.equal(t.deriva(0.01).texto, 'centrada');
+        assert.equal(t.deriva(0.08).texto, 'deriva leve');
+        assert.equal(t.deriva(0.2).texto, 'deriva');
+      }],
+    ],
+  },
 };
 
 const errores = [];

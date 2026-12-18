@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%8E%AE%3C/text%3E%3C/svg%3E">
+  <title>Joystick — Probador de gamepads</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <style>
+    .boton { position: relative; overflow: hidden; min-width: 4.25rem; padding: 0.4rem 0.5rem; text-align: center; border: 2px solid var(--bs-border-color); border-radius: var(--bs-border-radius); font-variant-numeric: tabular-nums; }
+    .boton .relleno { position: absolute; inset: auto 0 0 0; height: 0; background: var(--bs-primary); opacity: 0.35; }
+    .boton.probado { border-color: var(--bs-success); }
+    .boton.apretado { border-color: var(--bs-primary); }
+    .boton span { position: relative; }
+    canvas.palanca { width: 100%; max-width: 240px; aspect-ratio: 1; }
+    .eje { height: 0.6rem; }
+    p.signature { font-size: 0.8em; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+  </style>
+</head>
+<body>
+  <main class="container py-4" style="max-width: 960px;">
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">🎮 Joystick</h1>
+        <p class="text-body-secondary mb-0">Probá botones, gatillos y palancas: deriva, zona muerta y circularidad.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button id="reset" class="btn btn-outline-secondary btn-sm" type="button">🗑️ Reiniciar</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+
+    <div id="sin-api" class="alert alert-warning d-none" role="note">Este navegador no permite leer joysticks (falta la Gamepad API). Probá con Chrome, Edge o Firefox actualizados.</div>
+    <div id="esperando" class="alert alert-info" role="note">🔌 Conectá un joystick (USB o Bluetooth) y <strong>apretá cualquier botón</strong>: el navegador no lo muestra hasta que lo usás.</div>
+
+    <div id="panel" class="d-none">
+      <div class="card mb-3">
+        <div class="card-body">
+          <div class="row g-2 align-items-end">
+            <div class="col-12 col-md-6">
+              <label for="mando" class="form-label small mb-1">Joystick</label>
+              <select id="mando" class="form-select"></select>
+            </div>
+            <div class="col-6 col-md-3">
+              <label for="esquema" class="form-label small mb-1">Etiquetas</label>
+              <select id="esquema" class="form-select">
+                <option value="auto">Automáticas</option>
+                <option value="xbox">Xbox (A B X Y)</option>
+                <option value="ps">PlayStation (✕ ○ □ △)</option>
+                <option value="nintendo">Nintendo (B A Y X)</option>
+              </select>
+            </div>
+            <div class="col-6 col-md-3">
+              <button id="vibrar" class="btn btn-outline-secondary w-100" type="button">📳 Vibrar</button>
+            </div>
+          </div>
+          <p id="info" class="small text-body-secondary mt-2 mb-0"></p>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-body">
+          <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
+            <h2 class="h6 mb-0">🔘 Botones</h2>
+            <span id="progreso" class="small text-body-secondary"></span>
+          </div>
+          <div id="botones" class="d-flex flex-wrap gap-2"></div>
+          <p id="faltan" class="small text-body-secondary mt-2 mb-0"></p>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-body">
+          <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-2">
+            <h2 class="h6 mb-0">🕹️ Palancas</h2>
+            <div style="min-width: 14rem;">
+              <label for="zona" class="form-label small mb-0">Zona muerta: <strong id="zona-valor"></strong></label>
+              <input id="zona" type="range" class="form-range" min="0" max="0.3" step="0.01">
+            </div>
+          </div>
+          <p class="small text-body-secondary">Girá cada palanca contra el borde varias vueltas: el contorno verde muestra hasta dónde llega en cada dirección (lo ideal es el círculo). Después soltala para ver si vuelve al centro.</p>
+          <div id="palancas" class="row g-3"></div>
+          <div id="ejes-extra"></div>
+        </div>
+      </div>
+    </div>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Qué es el «stick drift»?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Cuando la palanca suelta no vuelve a 0 y el juego lee un movimiento que nadie hizo. Suele venir del desgaste de los potenciómetros; la zona muerta lo esconde a costa de perder precisión cerca del centro.</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Por qué el contorno no da un círculo perfecto?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Muchos joysticks tienen una guía cuadrada o calibran por eje, así que en diagonal llegan un poco más (o menos) que en las direcciones rectas. Un error menor al 10 % es normal.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿Por qué hay que apretar un botón antes de que aparezca?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Por privacidad: la Gamepad API no revela los joysticks conectados hasta que el usuario interactúa con uno, para que una página no pueda usarlos como huella digital.</p>
+        </details>
+      </div>
+    </section>
+
+    <div id="notice" class="alert alert-success py-2 alert-flotante d-none" role="status"></div>
+  </main>
+
+  <footer class="container pb-4" style="max-width: 960px;">
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </footer>
+
+  <script>
+    // __PURE_START__
+    // Nombres de la disposición «standard» de la Gamepad API (índices 0 a 17).
+    const ETIQUETAS = {
+      xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3', '↑', '↓', '←', '→', 'Xbox', 'Share'],
+      ps: ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3', '↑', '↓', '←', '→', 'PS', 'Panel'],
+      nintendo: ['B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '−', '+', 'L3', 'R3', '↑', '↓', '←', '→', 'Home', 'Captura'],
+    };
+    const SECTORES = 36;
+
+    function esquemaDe(id) {
+      if (/054c|playstation|dualshock|dualsense/i.test(id)) return 'ps';
+      if (/057e|nintendo|pro controller|joy-con/i.test(id)) return 'nintendo';
+      return 'xbox';
+    }
+
+    function etiqueta(i, esquema, standard) {
+      return (standard && ETIQUETAS[esquema][i]) || `B${i}`;
+    }
+
+    // Zona muerta radial: adentro del radio vale 0 y afuera se reescala a 0..1.
+    function aplicarZonaMuerta(x, y, zona) {
+      const m = Math.hypot(x, y);
+      if (m <= zona) return [0, 0];
+      const k = Math.min(1, (m - zona) / (1 - zona)) / m;
+      return [x * k, y * k];
+    }
+
+    function sectorDe(x, y) {
+      const ang = (Math.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI);
+      return Math.floor(ang / (2 * Math.PI) * SECTORES) % SECTORES;
+    }
+
+    // Guarda el alcance máximo en cada sector; ignora lo que pasa cerca del centro.
+    function registrar(sectores, x, y) {
+      const m = Math.hypot(x, y);
+      if (m < 0.5) return sectores;
+      const s = sectorDe(x, y);
+      if (m > sectores[s]) sectores[s] = m;
+      return sectores;
+    }
+
+    // Error medio respecto del círculo unitario, sobre los sectores recorridos.
+    function circularidad(sectores) {
+      const vistos = sectores.filter(m => m > 0);
+      if (!vistos.length) return { cobertura: 0, error: null };
+      const error = vistos.reduce((s, m) => s + Math.abs(m - 1), 0) / vistos.length;
+      return { cobertura: vistos.length / sectores.length, error };
+    }
+
+    function deriva(m) {
+      if (m < 0.05) return { texto: 'centrada', color: 'success' };
+      if (m < 0.12) return { texto: 'deriva leve', color: 'warning' };
+      return { texto: 'deriva', color: 'danger' };
+    }
+    // __PURE_END__
+
+    (() => {
+      const STORAGE_KEY = 'joystick';
+      const DEFAULTS = { esquema: 'auto', zona: 0.08 };
+      const $ = (id) => document.getElementById(id);
+      let config = { ...DEFAULTS };
+      try { config = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORAGE_KEY)) }; } catch { /* sin datos */ }
+
+      let actual = null;     // índice del joystick elegido
+      let probados = new Set();
+      let palancas = [];     // [{ sectores, canvas, texto }]
+      let construidoPara = '';
+      let notaTimer;
+
+      const guardar = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(config)); } catch { /* modo privado */ } };
+      const avisar = (t) => {
+        const n = $('notice'); n.textContent = t; n.classList.remove('d-none');
+        clearTimeout(notaTimer); notaTimer = setTimeout(() => n.classList.add('d-none'), 2500);
+      };
+
+      if (!('getGamepads' in navigator)) {
+        $('sin-api').classList.remove('d-none');
+        $('esperando').classList.add('d-none');
+        return;
+      }
+
+      const conectados = () => [...navigator.getGamepads()].filter(Boolean);
+      const esquema = (gp) => config.esquema === 'auto' ? esquemaDe(gp.id) : config.esquema;
+
+      function listar() {
+        const gps = conectados();
+        $('esperando').classList.toggle('d-none', gps.length > 0);
+        $('panel').classList.toggle('d-none', !gps.length);
+        if (!gps.length) { actual = null; return; }
+        if (!gps.some(g => g.index === actual)) actual = gps[0].index;
+        $('mando').replaceChildren(...gps.map(g => {
+          const o = document.createElement('option');
+          o.value = g.index; o.textContent = `#${g.index + 1} · ${g.id}`; o.selected = g.index === actual;
+          return o;
+        }));
+      }
+
+      function construir(gp) {
+        construidoPara = `${gp.index}|${gp.id}|${esquema(gp)}`;
+        const std = gp.mapping === 'standard';
+        $('info').textContent = `${gp.buttons.length} botones · ${gp.axes.length} ejes · disposición ${std ? 'estándar' : 'no estándar (se muestran los índices crudos)'}${gp.vibrationActuator ? ' · vibración' : ''}`;
+        $('vibrar').disabled = !gp.vibrationActuator;
+
+        $('botones').replaceChildren(...gp.buttons.map((_, i) => {
+          const d = document.createElement('div');
+          d.className = 'boton'; d.title = `Botón ${i}`;
+          d.innerHTML = '<div class="relleno"></div><span class="fw-semibold"></span><br><span class="small text-body-secondary">0%</span>';
+          d.querySelector('.fw-semibold').textContent = etiqueta(i, esquema(gp), std);
+          return d;
+        }));
+
+        const pares = Math.floor(gp.axes.length / 2);
+        const nombres = ['Izquierda', 'Derecha'];
+        palancas = [];
+        $('palancas').replaceChildren(...Array.from({ length: Math.min(pares, 2) }, (_, k) => {
+          const col = document.createElement('div');
+          col.className = 'col-12 col-md-6 text-center';
+          col.innerHTML = `<h3 class="h6">${nombres[k]} <span class="text-body-secondary small">(ejes ${2 * k} y ${2 * k + 1})</span></h3><canvas class="palanca" width="480" height="480"></canvas><p class="small mb-0 font-monospace"></p>`;
+          palancas.push({ sectores: new Array(SECTORES).fill(0), canvas: col.querySelector('canvas'), texto: col.querySelector('p') });
+          return col;
+        }));
+
+        const extra = gp.axes.length - palancas.length * 2;
+        $('ejes-extra').replaceChildren(...Array.from({ length: Math.max(0, extra) }, (_, k) => {
+          const d = document.createElement('div');
+          d.className = 'mt-3 small';
+          d.innerHTML = `Eje ${palancas.length * 2 + k}: <span class="font-monospace"></span><div class="progress eje mt-1"><div class="progress-bar"></div></div>`;
+          return d;
+        }));
+      }
+
+      function dibujar(p, x, y) {
+        const c = p.canvas, ctx = c.getContext('2d'), w = c.width, r = w * 0.42, cx = w / 2;
+        const css = getComputedStyle(document.documentElement);
+        const borde = css.getPropertyValue('--bs-border-color'), texto = css.getPropertyValue('--bs-body-color');
+        ctx.clearRect(0, 0, w, w);
+        ctx.lineWidth = 2; ctx.strokeStyle = borde;
+        ctx.beginPath(); ctx.arc(cx, cx, r, 0, 2 * Math.PI); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx - r, cx); ctx.lineTo(cx + r, cx); ctx.moveTo(cx, cx - r); ctx.lineTo(cx, cx + r); ctx.stroke();
+        ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.arc(cx, cx, r * config.zona, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
+
+        if (p.sectores.some(m => m > 0)) {
+          ctx.strokeStyle = css.getPropertyValue('--bs-success'); ctx.lineWidth = 4;
+          ctx.beginPath();
+          let lapiz = false;
+          // Una vuelta y un sector más para cerrar el contorno; los sectores sin datos cortan el trazo.
+          for (let k = 0; k <= SECTORES; k++) {
+            const s = k % SECTORES, m = p.sectores[s];
+            if (!m) { lapiz = false; continue; }
+            const a = (s + 0.5) / SECTORES * 2 * Math.PI;
+            const px = cx + Math.cos(a) * m * r, py = cx + Math.sin(a) * m * r;
+            lapiz ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+            lapiz = true;
+          }
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = texto; ctx.globalAlpha = 0.35;
+        ctx.beginPath(); ctx.arc(cx + x * r, cx + y * r, 10, 0, 2 * Math.PI); ctx.fill();
+        const [zx, zy] = aplicarZonaMuerta(x, y, config.zona);
+        ctx.globalAlpha = 1; ctx.fillStyle = css.getPropertyValue('--bs-primary');
+        ctx.beginPath(); ctx.arc(cx + zx * r, cx + zy * r, 12, 0, 2 * Math.PI); ctx.fill();
+      }
+
+      function actualizar(gp) {
+        const std = gp.mapping === 'standard';
+        const cajas = $('botones').children;
+        gp.buttons.forEach((b, i) => {
+          const caja = cajas[i];
+          if (!caja) return;
+          if (b.pressed) probados.add(i);
+          caja.classList.toggle('apretado', b.pressed);
+          caja.classList.toggle('probado', probados.has(i) && !b.pressed);
+          caja.firstChild.style.height = `${b.value * 100}%`;
+          caja.lastChild.textContent = `${Math.round(b.value * 100)}%`;
+        });
+        $('progreso').textContent = `${probados.size} de ${gp.buttons.length} probados`;
+        const faltan = gp.buttons.map((_, i) => i).filter(i => !probados.has(i)).map(i => etiqueta(i, esquema(gp), std));
+        $('faltan').textContent = faltan.length ? `Faltan: ${faltan.join(' ')}` : '✅ Respondieron todos los botones.';
+
+        palancas.forEach((p, k) => {
+          const x = gp.axes[2 * k], y = gp.axes[2 * k + 1], m = Math.hypot(x, y);
+          registrar(p.sectores, x, y);
+          dibujar(p, x, y);
+          const c = circularidad(p.sectores);
+          const d = deriva(m);
+          p.texto.innerHTML = `x ${x.toFixed(3)} · y ${y.toFixed(3)} · <span class="text-${d.color}-emphasis">${m < 0.3 ? d.texto + ' (' + m.toFixed(3) + ')' : 'en uso'}</span><br>` +
+            (c.error === null ? 'Circularidad: girala para medir' : `Circularidad: ${(c.error * 100).toFixed(1)} % de error · ${Math.round(c.cobertura * 100)} % recorrido`);
+        });
+
+        const barras = $('ejes-extra').children;
+        for (let k = 0; k < barras.length; k++) {
+          const v = gp.axes[palancas.length * 2 + k];
+          barras[k].querySelector('span').textContent = v.toFixed(3);
+          barras[k].querySelector('.progress-bar').style.width = `${(v + 1) * 50}%`;
+        }
+      }
+
+      function bucle() {
+        const gp = conectados().find(g => g.index === actual);
+        if (gp) {
+          if (construidoPara !== `${gp.index}|${gp.id}|${esquema(gp)}`) construir(gp);
+          actualizar(gp);
+        }
+        requestAnimationFrame(bucle);
+      }
+
+      window.addEventListener('gamepadconnected', (e) => { listar(); avisar(`🔌 Conectado: ${e.gamepad.id}`); });
+      window.addEventListener('gamepaddisconnected', () => { listar(); avisar('Joystick desconectado'); });
+      $('mando').addEventListener('change', (e) => { actual = Number(e.target.value); probados = new Set(); construidoPara = ''; });
+      $('esquema').value = config.esquema;
+      $('esquema').addEventListener('change', (e) => { config.esquema = e.target.value; guardar(); });
+      const mostrarZona = () => { $('zona-valor').textContent = `${Math.round(config.zona * 100)} %`; };
+      $('zona').value = config.zona; mostrarZona();
+      $('zona').addEventListener('input', (e) => { config.zona = Number(e.target.value); mostrarZona(); guardar(); });
+      $('vibrar').addEventListener('click', () => {
+        const gp = conectados().find(g => g.index === actual);
+        gp?.vibrationActuator?.playEffect('dual-rumble', { duration: 600, strongMagnitude: 1, weakMagnitude: 1 }).catch(() => avisar('No se pudo vibrar'));
+      });
+
+      const resetBtn = $('reset');
+      let resetArmada = false, resetTimer;
+      function resetDesarmar() { resetArmada = false; resetBtn.textContent = '🗑️ Reiniciar'; resetBtn.classList.remove('btn-danger'); resetBtn.classList.add('btn-outline-secondary'); }
+      resetBtn.addEventListener('click', () => {
+        if (!resetArmada) { resetArmada = true; resetBtn.textContent = '¿Seguro? Tocá de nuevo'; resetBtn.classList.remove('btn-outline-secondary'); resetBtn.classList.add('btn-danger'); clearTimeout(resetTimer); resetTimer = setTimeout(resetDesarmar, 5000); return; }
+        clearTimeout(resetTimer); resetDesarmar();
+        try { localStorage.removeItem(STORAGE_KEY); } catch { /* modo privado */ }
+        history.replaceState(null, '', location.pathname);
+        config = { ...DEFAULTS };
+        $('esquema').value = config.esquema; $('zona').value = config.zona; mostrarZona();
+        probados = new Set(); construidoPara = '';
+        avisar('Prueba reiniciada');
+      });
+
+      listar();
+      bucle();
+
+      const root = document.documentElement;
+      const btn = $('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(root.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -373,7 +373,7 @@ const CASOS = {
   },
 
   hornallas: {
-    exportar: ['aSegundos', 'fmt', 'restante', 'avance', 'recordar', 'cargarEstado'],
+    exportar: ['aSegundos', 'fmt', 'restante', 'avance', 'lleva', 'recordar', 'cargarEstado'],
     pruebas: (t) => [
       ['aSegundos: suma, redondea, topea y rechaza negativos', () => {
         assert.equal(t.aSegundos(10, 30), 630);
@@ -394,6 +394,12 @@ const CASOS = {
         assert.equal(t.restante({ ...corriendo, estado: 'terminado' }, 12000), -2);
         assert.equal(t.avance({ ...corriendo, estado: 'terminado' }, 12000), 1);
         assert.equal(t.restante({ estado: 'pausado', restante: 7 }, 99999), 7);
+      }],
+      ['lleva: suma tramos cerrados, el actual y lo pasado de tiempo', () => {
+        assert.equal(t.lleva({ estado: 'corriendo', tramoAt: 1000, previo: 30 }, 11000), 40);
+        assert.equal(t.lleva({ estado: 'terminado', tramoAt: 1000, previo: 0 }, 5000), 4);
+        assert.equal(t.lleva({ estado: 'pausado', tramoAt: 1000, previo: 25 }, 99999), 25);
+        assert.equal(t.lleva({ estado: 'corriendo', finAt: 9000 }, 5000), 0); // guardado antes de este cambio
       }],
       ['recordar: sin duplicados, el último primero, con tope', () => {
         let r = t.recordar([], 'Fideos', 540);

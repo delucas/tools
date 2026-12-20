@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%A7%B6%3C/text%3E%3C/svg%3E">
+  <title>Rueca — Borradores de Loom</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <style>
+    .rueca { display: grid; grid-template-columns: repeat(8, 1fr); gap: 0.35rem; touch-action: manipulation; user-select: none; }
+    .rueca button { aspect-ratio: 1 / 1.6; font-size: clamp(1.1rem, 5vw, 1.6rem); padding: 0; transition: transform 0.08s; }
+    .rueca button.sonando { transform: translateY(-4px); }
+    .pentagrama { width: 100%; max-height: 9rem; display: block; }
+    .pentagrama line { stroke: var(--bs-body-color); stroke-width: 1; }
+    .pentagrama ellipse { fill: var(--bs-secondary-color); transition: fill 0.08s; }
+    .pentagrama ellipse.lit { fill: var(--bs-primary); }
+    .pentagrama text { fill: var(--bs-body-color); }
+    .frase { display: flex; gap: 0.4rem; justify-content: center; }
+    .frase span { width: 2.6rem; height: 2.6rem; display: grid; place-items: center; font-size: 1.3rem; }
+    .notas-input { font-size: 16px; max-width: 7rem; }
+    p.signature { font-size: 0.8em; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+  </style>
+</head>
+<body>
+  <main class="container py-4" style="max-width: 720px">
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">🧶 Rueca</h1>
+        <p class="text-body-secondary mb-0">Tocá el bastón de Loom con las teclas del juego y anotá los borradores de tu partida.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button id="share" class="btn btn-outline-secondary btn-sm" type="button">🔗 Compartir</button>
+        <button id="reset" class="btn btn-outline-secondary btn-sm" type="button">🗑️ Reiniciar</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <svg id="pentagrama" class="pentagrama mb-2" viewBox="0 0 290 90" role="img" aria-label="Pentagrama con las 8 notas del bastón"></svg>
+        <div id="rueca" class="rueca mb-3" aria-label="Notas del bastón"></div>
+        <div id="frase" class="frase mb-2" aria-hidden="true"></div>
+        <div id="resultado" class="text-center fw-semibold" role="status" aria-live="polite">Tecleá <kbd>c d e f g a b</kbd> y <kbd>Shift</kbd>+<kbd>C</kbd> para el do agudo.</div>
+      </div>
+    </section>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-1">📜 Libro de patrones</h2>
+        <p class="small text-body-secondary mb-3">Las notas de cada borrador cambian en cada partida: anotá las tuyas (4 letras, p. ej. <code>ecgd</code>) o tocalas en el bastón y usá ⬅️ para copiar las últimas 4.</p>
+        <div id="borradores" class="vstack gap-2"></div>
+      </div>
+    </section>
+
+    <div id="notice" class="alert alert-success py-2 alert-flotante d-none" role="status"></div>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Quién hizo Loom?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Lucasfilm Games, en 1990, con diseño de Brian Moriarty. Usó el motor SCUMM, el mismo de Maniac Mansion y Monkey Island.</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿De dónde sale la música?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Está basada en El lago de los cisnes, de Chaikovski.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿Por qué no se pueden memorizar los borradores?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">El juego los sortea en cada partida para obligarte a escuchar. En dificultad Práctica las notas se marcan en el bastón; en Experto solo se oyen.</p>
+        </details>
+      </div>
+    </section>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script>
+    // __PURE_START__
+    // Las 8 notas del bastón: tecla = letra; el do agudo es la C mayúscula.
+    const NOTAS = [
+      { tecla: 'c', midi: 60 }, { tecla: 'd', midi: 62 }, { tecla: 'e', midi: 64 }, { tecla: 'f', midi: 65 },
+      { tecla: 'g', midi: 67 }, { tecla: 'a', midi: 69 }, { tecla: 'b', midi: 71 }, { tecla: 'C', midi: 72 },
+    ];
+    const BORRADORES = ['Apertura (Opening)', 'Teñido (Dyeing)', 'Visión nocturna (Night Vision)', 'Afilado (Sharpening)',
+      'Paja en oro (Straw into Gold)', 'Curación (Healing)', 'Invisibilidad (Invisibility)', 'Terror (Terror)',
+      'Vaciado (Emptying)', 'Torsión (Twisting)', 'Silencio (Silence)', 'Sueño (Sleep)', 'Reflejo (Reflection)',
+      'Moldeado (Shaping)', 'Deshacer (Unmaking)', 'Trascendencia (Transcendence)'];
+    const LARGO = 4;
+
+    const frecuencia = (midi) => 440 * 2 ** ((midi - 69) / 12);
+
+    // Deja solo notas válidas: minúsculas salvo la C, que se respeta tal cual.
+    function limpiar(texto) {
+      return [...String(texto ?? '')].filter(ch => NOTAS.some(n => n.tecla === ch) || 'DEFGAB'.includes(ch))
+        .map(ch => (ch === 'C' ? ch : ch.toLowerCase())).join('').slice(0, LARGO);
+    }
+
+    // Busca la frase entre los borradores anotados; también al revés, como en el juego.
+    function buscar(frase, notas) {
+      if (frase.length !== LARGO) return null;
+      const reves = [...frase].reverse().join('');
+      for (const nombre of BORRADORES) {
+        if (notas[nombre] === frase) return { nombre, invertido: false };
+      }
+      for (const nombre of BORRADORES) {
+        if (notas[nombre] === reves && reves !== frase) return { nombre, invertido: true };
+      }
+      return null;
+    }
+
+    function normalizar(raw) {
+      const notas = {};
+      for (const nombre of BORRADORES) {
+        const n = limpiar(raw?.[nombre]);
+        if (n.length === LARGO) notas[nombre] = n;
+      }
+      return notas;
+    }
+    // __PURE_END__
+
+    const STORAGE_KEY = 'rueca';
+    const $ = (id) => document.getElementById(id);
+    let vieneDeUrl = new URLSearchParams(location.search).has('b');
+    let notas = (() => {
+      try {
+        if (vieneDeUrl) return normalizar(JSON.parse(new URLSearchParams(location.search).get('b')));
+        return normalizar(JSON.parse(localStorage.getItem(STORAGE_KEY)));
+      } catch { return normalizar(null); }
+    })();
+    let frase = '', ultima = '', fraseTimer, ctx = null;
+
+    function guardar() {
+      if (vieneDeUrl) return; // un link compartido no pisa lo guardado
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(notas)); } catch { /* modo privado */ }
+    }
+
+    // --- Sonido: triángulo con vibrato suave y caída larga ---
+    function audio() {
+      ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    }
+    function sonar(midi, cuando = 0) {
+      const c = audio(), t = c.currentTime + cuando;
+      const osc = c.createOscillator(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = frecuencia(midi);
+      lfo.frequency.value = 5;
+      lg.gain.value = frecuencia(midi) * 0.006;
+      lfo.connect(lg).connect(osc.frequency);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.3, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+      osc.connect(g).connect(c.destination);
+      [osc, lfo].forEach(o => { o.start(t); o.stop(t + 1.25); });
+    }
+
+    // --- Bastón ---
+    $('rueca').innerHTML = NOTAS.map(n =>
+      `<button class="btn btn-outline-primary fw-bold font-monospace" type="button" data-t="${n.tecla}" aria-label="Nota ${n.tecla}">${n.tecla}</button>`).join('');
+    const boton = (t) => $('rueca').querySelector(`[data-t="${t}"]`);
+
+    // Pentagrama en clave de sol: líneas en y = 20…60 (Mi4 abajo); cada grado sube 5. El Do4 lleva línea adicional.
+    $('pentagrama').innerHTML = [20, 30, 40, 50, 60].map(y => `<line x1="5" x2="285" y1="${y}" y2="${y}"/>`).join('')
+      + '<text x="8" y="64" font-size="58">𝄞</text>'
+      + '<line x1="53" x2="77" y1="70" y2="70"/>'
+      + NOTAS.map((n, i) => `<ellipse data-t="${n.tecla}" cx="${65 + i * 30}" cy="${70 - i * 5}" rx="6.5" ry="4.6" transform="rotate(-20 ${65 + i * 30} ${70 - i * 5})"/>`).join('');
+    const cabeza = (t) => $('pentagrama').querySelector(`[data-t="${t}"]`);
+
+    function iluminar(t, ms = 350) {
+      const b = boton(t);
+      b.classList.replace('btn-outline-primary', 'btn-primary');
+      b.classList.add('sonando');
+      cabeza(t).classList.add('lit');
+      setTimeout(() => { b.classList.replace('btn-primary', 'btn-outline-primary'); b.classList.remove('sonando'); cabeza(t).classList.remove('lit'); }, ms);
+    }
+
+    function pintarFrase() {
+      $('frase').innerHTML = Array.from({ length: LARGO }, (_, i) =>
+        `<span class="border rounded font-monospace fw-bold ${frase[i] ? 'border-primary' : 'text-body-secondary'}">${frase[i] || '·'}</span>`).join('');
+    }
+
+    function tocar(t) {
+      const nota = NOTAS.find(n => n.tecla === t);
+      sonar(nota.midi);
+      iluminar(t);
+      if (frase.length === LARGO) frase = '';
+      frase += t;
+      clearTimeout(fraseTimer);
+      if (frase.length === LARGO) {
+        ultima = frase;
+        const r = buscar(frase, notas);
+        $('resultado').textContent = r ? `✨ ${r.nombre}${r.invertido ? ' — al revés' : ''}` : `🎵 ${frase} · no está en tu libro`;
+        pintarBorradores();
+      } else {
+        $('resultado').innerHTML = '&nbsp;';
+      }
+      // Una pausa larga corta la frase, como al dejar de tocar.
+      fraseTimer = setTimeout(() => { frase = ''; pintarFrase(); }, 3000);
+      pintarFrase();
+    }
+
+    // Toca una frase entera, nota por nota.
+    function reproducir(texto) {
+      [...texto].forEach((t, i) => {
+        sonar(NOTAS.find(n => n.tecla === t).midi, i * 0.45);
+        setTimeout(() => iluminar(t, 400), i * 450);
+      });
+    }
+
+    $('rueca').addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('[data-t]');
+      if (b) { e.preventDefault(); tocar(b.dataset.t); }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest('input, textarea')) return;
+      // Con Bloq Mayús, Shift invierte: se usa el código físico para decidir.
+      const letra = e.code?.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
+      if (!'cdefgab'.includes(letra) || letra.length !== 1) return;
+      e.preventDefault();
+      tocar(letra === 'c' && e.shiftKey ? 'C' : letra);
+    });
+
+    // --- Libro de patrones ---
+    function pintarBorradores() {
+      $('borradores').innerHTML = BORRADORES.map((nombre, i) => `
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <label for="b${i}" class="flex-grow-1 small" style="min-width: 10rem">${nombre}</label>
+          <input id="b${i}" data-n="${i}" class="form-control form-control-sm notas-input font-monospace" maxlength="4" autocomplete="off" spellcheck="false" placeholder="····" value="${notas[nombre] || ''}">
+          <button class="btn btn-sm btn-outline-secondary" type="button" data-copiar="${i}" title="Copiar las últimas 4 notas tocadas" ${ultima ? '' : 'disabled'}>⬅️</button>
+          <button class="btn btn-sm btn-outline-primary" type="button" data-tocar="${i}" title="Tocar" ${notas[nombre] ? '' : 'disabled'}>▶</button>
+        </div>`).join('');
+    }
+    function anotar(i, texto) {
+      const nombre = BORRADORES[i], n = limpiar(texto);
+      if (n.length === LARGO) notas[nombre] = n; else delete notas[nombre];
+      guardar();
+    }
+    $('borradores').addEventListener('change', (e) => {
+      if (!e.target.dataset.n) return;
+      anotar(e.target.dataset.n, e.target.value);
+      pintarBorradores();
+    });
+    $('borradores').addEventListener('click', (e) => {
+      const copiar = e.target.closest('[data-copiar]'), play = e.target.closest('[data-tocar]');
+      if (copiar && ultima) { anotar(copiar.dataset.copiar, ultima); pintarBorradores(); }
+      if (play) reproducir(notas[BORRADORES[play.dataset.tocar]] || '');
+    });
+
+    // --- Aviso ---
+    const notice = $('notice');
+    let noticeTimer;
+    function avisar(texto) {
+      notice.textContent = texto;
+      notice.classList.remove('d-none');
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => notice.classList.add('d-none'), 2500);
+    }
+
+    // --- Compartir ---
+    $('share').addEventListener('click', async () => {
+      const url = `${location.origin}${location.pathname}?b=${encodeURIComponent(JSON.stringify(notas))}`;
+      try { await navigator.clipboard.writeText(url); avisar('Link copiado'); } catch { avisar('No se pudo copiar el link'); }
+    });
+
+    // --- Reiniciar (dos toques) ---
+    const resetBtn = $('reset');
+    let resetArmada = false, resetTimer;
+    function resetDesarmar() { resetArmada = false; resetBtn.textContent = '🗑️ Reiniciar'; resetBtn.classList.remove('btn-danger'); resetBtn.classList.add('btn-outline-secondary'); }
+    resetBtn.addEventListener('click', () => {
+      if (!resetArmada) { resetArmada = true; resetBtn.textContent = '¿Seguro? Tocá de nuevo'; resetBtn.classList.remove('btn-outline-secondary'); resetBtn.classList.add('btn-danger'); clearTimeout(resetTimer); resetTimer = setTimeout(resetDesarmar, 5000); return; }
+      clearTimeout(resetTimer); resetDesarmar();
+      try { localStorage.removeItem(STORAGE_KEY); } catch { /* modo privado */ }
+      history.replaceState(null, '', location.pathname);
+      vieneDeUrl = false;
+      notas = normalizar(null);
+      frase = ultima = '';
+      pintarFrase();
+      pintarBorradores();
+    });
+
+    // --- Tema ---
+    (() => {
+      const root = document.documentElement, btn = $('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(root.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+
+    pintarFrase();
+    pintarBorradores();
+  </script>
+</body>
+</html>

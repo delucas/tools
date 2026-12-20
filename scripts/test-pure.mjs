@@ -776,6 +776,32 @@ const CASOS = {
       }],
     ],
   },
+
+  rueca: {
+    exportar: ['NOTAS', 'BORRADORES', 'frecuencia', 'limpiar', 'buscar', 'normalizar'],
+    pruebas: (t) => [
+      ['NOTAS: escala de do mayor, teclas únicas', () => {
+        assert.deepEqual(plano(t.NOTAS.map(n => n.tecla)), ['c', 'd', 'e', 'f', 'g', 'a', 'b', 'C']);
+        assert.equal(t.frecuencia(69), 440);
+        assert.equal(Math.round(t.frecuencia(72) / t.frecuencia(60)), 2);
+      }],
+      ['limpiar: respeta la C aguda y baja el resto', () => {
+        assert.equal(t.limpiar('E c G D'), 'ecgd');
+        assert.equal(t.limpiar('cCxz'), 'cC');
+        assert.equal(t.limpiar('abcdef'), 'abcd');
+        assert.equal(t.limpiar(null), '');
+      }],
+      ['buscar: directo, al revés y palíndromo', () => {
+        const notas = t.normalizar({ [t.BORRADORES[0]]: 'ecgd', [t.BORRADORES[1]]: 'cddc', otro: 'aaaa' });
+        assert.deepEqual(plano(t.buscar('ecgd', notas)), { nombre: t.BORRADORES[0], invertido: false });
+        assert.deepEqual(plano(t.buscar('dgce', notas)), { nombre: t.BORRADORES[0], invertido: true });
+        assert.deepEqual(plano(t.buscar('cddc', notas)), { nombre: t.BORRADORES[1], invertido: false });
+        assert.equal(t.buscar('aaaa', notas), null);
+        assert.equal(t.buscar('ecg', notas), null);
+        assert.deepEqual(plano(t.normalizar({ [t.BORRADORES[2]]: 'ab' })), {});
+      }],
+    ],
+  },
 };
 
 const errores = [];

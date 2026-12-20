@@ -87,6 +87,7 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`cerrajero`](./cerrajero) | 🗝️ Cerrajero: perfilá una llave sobre la pantalla, con líneas ajustables y dibujo en vivo. |
 | [`conversor-bases`](./conversor-bases) | 🔢 Conversor de bases: enteros entre binario, octal, decimal, hexadecimal y bases de 2 a 36. |
 | [`metalicos`](./metalicos) | 🔩 Metálicos: los 10 ratios del platino al plomo, con calculadora y comparador. |
+| [`escalas`](./escalas) | 🐚 Escalas: elegí una razón y mirá cómo crece multiplicando, en escalera, espiral logarítmica y gráfico comparativo. |
 | [`proporciones`](./proporciones) | ➗ Proporciones: porcentajes, variaciones, regla de tres y mezclas 3:1, al instante. |
 | [`escaner-pdf`](./escaner-pdf) | 📄 Escáner a PDF: fotos de cada hoja compiladas en un PDF A4 para compartir. |
 | [`papeles`](./papeles) | 📐 Papeles: tamaños de papel ISO (series A, B y C) a escala, con píxeles, peso y sobres. |

@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%90%9A%3C/text%3E%3C/svg%3E">
+  <title>Escalas — crecimiento multiplicativo</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.5.42/vue.global.prod.min.js"
+    integrity="sha512-PREsKi18CyKMgwXMJWtvkzinqjiN0znVfDovmVadp7pKiUpyNGtq7bD2fKElDBmdfH4DGJz8pmAdgihN8NZ8TQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <style>
+    [v-cloak] { display: none; }
+    #app input, #app select { font-size: 16px; }
+    .lienzo { width: 100%; height: auto; display: block; }
+    .lienzo text { fill: var(--bs-secondary-color); font-size: 12px; }
+    .lienzo .grilla { stroke: var(--bs-border-color); stroke-width: 1; }
+    .lienzo .eje { stroke: var(--bs-body-color); stroke-width: 1.5; }
+    .lienzo circle { transition: r 0.25s, cx 0.25s, cy 0.25s; }
+    .punto { width: 0.9rem; height: 0.9rem; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+    .razon-num { max-width: 7.5rem; }
+    .dato { font-variant-numeric: tabular-nums; }
+    p.signature { font-size: 0.8em; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+  </style>
+</head>
+<body>
+  <main id="app" class="container py-4" style="max-width: 860px" v-cloak>
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">🐚 Escalas</h1>
+        <p class="text-body-secondary mb-0">Elegí una razón y mirá cómo crece multiplicando, paso a paso.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-outline-secondary btn-sm" type="button" @click="compartir">🔗 Compartir</button>
+        <button class="btn btn-sm" :class="resetArmed ? 'btn-danger' : 'btn-outline-secondary'" type="button" @click="reset">{{ resetArmed ? '¿Seguro? Tocá de nuevo' : '🗑️ Reiniciar' }}</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+
+    <!-- Razones -->
+    <section class="card mb-3">
+      <div class="card-body">
+        <div v-for="(s, i) in series" :key="s.id" class="pb-3 mb-3 border-bottom">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <span class="punto" :style="{ background: COLORES[i] }" aria-hidden="true"></span>
+            <select class="form-select form-select-sm w-auto flex-grow-1" style="max-width: 20rem" :value="presetDe(s.r)" @change="usarPreset(s, $event.target.value)" :aria-label="`Razón ${i + 1}`">
+              <option value="" disabled>Personalizada</option>
+              <optgroup v-for="g in GRUPOS" :key="g" :label="g">
+                <option v-for="p in RAZONES.filter(p => p.grupo === g)" :key="p.id" :value="p.id">{{ p.nombre }} · {{ p.valor.toFixed(4) }}</option>
+              </optgroup>
+            </select>
+            <input class="form-control form-control-sm razon-num font-monospace" type="number" min="1.001" max="10" step="0.001" :value="redondear(s.r)" @change="fijarRazon(s, $event.target)" aria-label="Valor de la razón">
+            <button v-if="series.length > 1" class="btn btn-outline-secondary btn-sm" type="button" @click="quitar(i)" aria-label="Quitar razón">×</button>
+          </div>
+          <input class="form-range" type="range" min="1.01" max="4" step="0.001" :value="Math.min(s.r, 4)" @input="s.r = Number($event.target.value)" :aria-label="`Deslizador de la razón ${i + 1}`">
+          <div class="d-flex flex-wrap gap-2 small">
+            <span class="badge rounded-pill bg-body-tertiary text-body border dato">×{{ redondear(s.r) }} por paso · +{{ fmt((s.r - 1) * 100, 3) }}%</span>
+            <span class="badge rounded-pill bg-body-tertiary text-body border dato">×2 cada {{ fmt(metricas(s.r).duplica, 3) }} pasos</span>
+            <span class="badge rounded-pill bg-body-tertiary text-body border dato">×10 cada {{ fmt(metricas(s.r).decuplica, 3) }} pasos</span>
+          </div>
+        </div>
+        <div class="row g-3 align-items-end">
+          <div class="col-12 col-sm-4">
+            <label for="base" class="form-label small mb-1">Base (paso 0)</label>
+            <input id="base" class="form-control" type="number" min="0.000001" step="any" :value="base" @change="fijarBase($event.target)">
+          </div>
+          <div class="col-6 col-sm-4">
+            <label for="abajo" class="form-label small mb-1">Pasos hacia abajo: <strong>{{ abajo }}</strong></label>
+            <input id="abajo" v-model.number="abajo" class="form-range" type="range" min="0" max="12">
+          </div>
+          <div class="col-6 col-sm-4">
+            <label for="arriba" class="form-label small mb-1">Pasos hacia arriba: <strong>{{ arriba }}</strong></label>
+            <input id="arriba" v-model.number="arriba" class="form-range" type="range" min="1" max="24">
+          </div>
+        </div>
+        <button class="btn btn-outline-primary btn-sm mt-3" type="button" @click="agregar" :disabled="series.length >= COLORES.length">＋ Comparar con otra razón</button>
+      </div>
+    </section>
+
+    <!-- Escalera y espiral -->
+    <section class="card mb-3">
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <ul class="nav nav-pills nav-sm">
+            <li class="nav-item"><button class="nav-link py-1" :class="{ active: forma === 'escalera' }" type="button" @click="forma = 'escalera'">🔵 Escalera</button></li>
+            <li class="nav-item"><button class="nav-link py-1" :class="{ active: forma === 'espiral' }" type="button" @click="forma = 'espiral'">🐚 Espiral</button></li>
+          </ul>
+          <div v-if="series.length > 1" class="btn-group btn-group-sm" role="group" aria-label="Razón a mostrar">
+            <button v-for="(s, i) in series" :key="s.id" class="btn btn-outline-secondary" :class="{ active: activa === i }" type="button" @click="activa = i">
+              <span class="punto align-middle" :style="{ background: COLORES[i] }"></span> {{ redondear(s.r) }}
+            </button>
+          </div>
+        </div>
+
+        <svg v-if="forma === 'escalera'" class="lienzo" :width="escalera.W" :height="escalera.H" :view-box.camel="`0 0 ${escalera.W} ${escalera.H}`" role="img" :aria-label="`Escalera de la razón ${redondear(serieActiva.r)}`">
+          <line class="grilla" :x1="0" :x2="escalera.W" :y1="escalera.piso" :y2="escalera.piso"/>
+          <g v-for="c in escalera.circulos" :key="c.n">
+            <circle :cx="c.x" :cy="c.y" :r="c.r" :fill="color" :fill-opacity="c.n === 0 ? 1 : 0.35 + 0.5 * c.t" :stroke="c.n === 0 ? 'var(--bs-body-color)' : 'none'" stroke-width="2">
+              <title>paso {{ c.n }} · {{ fmt(c.v) }}</title>
+            </circle>
+            <text v-if="c.etiqueta" :x="c.x" :y="escalera.piso + 16" text-anchor="middle">{{ c.n }}</text>
+            <text v-if="c.etiqueta && c.r > 18" :x="c.x" :y="c.y + 4" text-anchor="middle" style="fill: var(--bs-body-bg); font-weight: 600">{{ fmt(c.v, 3) }}</text>
+          </g>
+        </svg>
+
+        <svg v-else class="lienzo" :width="espiral.W" :height="espiral.H" :view-box.camel="`0 0 ${espiral.W} ${espiral.H}`" role="img" :aria-label="`Espiral de la razón ${redondear(serieActiva.r)}`">
+          <line v-for="p in espiral.puntos" :key="'r' + p.n" class="grilla" :x1="espiral.cx" :y1="espiral.cy" :x2="p.x" :y2="p.y" stroke-dasharray="3 4"/>
+          <path :d="espiral.d" fill="none" :stroke="color" stroke-width="2.5" stroke-linecap="round"/>
+          <g v-for="p in espiral.puntos" :key="p.n">
+            <circle :cx="p.x" :cy="p.y" :r="p.n === 0 ? 6 : 4" :fill="color" :stroke="p.n === 0 ? 'var(--bs-body-color)' : 'none'" stroke-width="2">
+              <title>paso {{ p.n }} · {{ fmt(p.v) }}</title>
+            </circle>
+            <text v-if="p.etiqueta" :x="p.x + 8" :y="p.y - 6">{{ p.n }}</text>
+          </g>
+        </svg>
+
+        <p class="small text-body-secondary mb-0 mt-2">
+          <template v-if="forma === 'escalera'">Cada círculo mide {{ redondear(serieActiva.r) }} veces el anterior; el del borde es la base. Pasá el mouse por un círculo para ver su valor.</template>
+          <template v-else>Cada cuarto de vuelta, la distancia al centro se multiplica por {{ redondear(serieActiva.r) }}: es una espiral logarítmica (con φ, la espiral áurea).</template>
+        </p>
+      </div>
+    </section>
+
+    <!-- Gráfico comparativo -->
+    <section class="card mb-3">
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <h2 class="h6 mb-0">📈 Crecimiento <span class="fw-normal small text-body-secondary">· valor en cada paso</span></h2>
+          <div class="form-check form-switch mb-0">
+            <input id="log" v-model="log" class="form-check-input" type="checkbox" role="switch">
+            <label for="log" class="form-check-label small">Escala logarítmica</label>
+          </div>
+        </div>
+        <svg class="lienzo" :width="grafico.W" :height="grafico.H" :view-box.camel="`0 0 ${grafico.W} ${grafico.H}`" role="img" aria-label="Valor de cada paso para cada razón">
+          <g v-for="t in grafico.ty" :key="'y' + t.y">
+            <line class="grilla" :x1="grafico.L" :x2="grafico.W - grafico.R" :y1="t.y" :y2="t.y"/>
+            <text :x="grafico.L - 6" :y="t.y + 4" text-anchor="end">{{ t.texto }}</text>
+          </g>
+          <g v-for="t in grafico.tx" :key="'x' + t.n">
+            <line :class="t.n === 0 ? 'eje' : 'grilla'" :x1="t.x" :x2="t.x" :y1="grafico.T" :y2="grafico.H - grafico.B"/>
+            <text :x="t.x" :y="grafico.H - 8" text-anchor="middle">{{ t.n }}</text>
+          </g>
+          <g v-for="(l, i) in grafico.lineas" :key="i">
+            <polyline :points="l.pts" fill="none" :stroke="COLORES[i]" stroke-width="2.5" stroke-linejoin="round"/>
+            <circle v-for="p in l.puntos" :key="p.n" :cx="p.x" :cy="p.y" r="3.5" :fill="COLORES[i]"><title>{{ redondear(series[i].r) }}^{{ p.n }} · {{ fmt(p.v) }}</title></circle>
+          </g>
+        </svg>
+        <p class="small text-body-secondary mb-0 mt-2">
+          <template v-if="log">En escala logarítmica cada razón es una recta: la pendiente es log r. Mientras más empinada, más rápido crece.</template>
+          <template v-else>Todas parten de la base en el paso 0. Activá la escala logarítmica para compararlas mejor: el crecimiento multiplicativo se vuelve una recta.</template>
+        </p>
+      </div>
+    </section>
+
+    <!-- Tabla -->
+    <section class="card mb-3">
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <h2 class="h6 mb-0">🔢 Valores</h2>
+          <button class="btn btn-outline-secondary btn-sm" type="button" @click="copiarCsv">📋 Copiar CSV</button>
+        </div>
+        <div class="table-responsive" style="max-height: 22rem">
+          <table class="table table-sm table-hover small mb-0 dato">
+            <thead class="sticky-top"><tr>
+              <th class="text-end">Paso</th>
+              <th v-for="(s, i) in series" :key="s.id" class="text-end"><span class="punto align-middle me-1" :style="{ background: COLORES[i] }"></span>×{{ redondear(s.r) }}</th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="(n, k) in pasos" :key="n" :class="{ 'table-active fw-semibold': n === 0 }">
+                <td class="text-end">{{ n }}</td>
+                <td v-for="s in valores" :key="s.id" class="text-end font-monospace">{{ fmt(s.vs[k].v) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <div v-if="notice" class="alert alert-success py-2 alert-flotante" role="status">{{ notice }}</div>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Qué es la regla del 72?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Un atajo para saber cuándo algo se duplica: dividí 72 por el porcentaje de crecimiento. Al 8% por paso, se duplica en unos 9 pasos (la cuenta exacta da 9,01).</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Por qué la hoja A4 usa √2?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Porque es la única proporción que se conserva al doblar la hoja por la mitad: un A3 doblado da dos A4 con la misma forma. Cada tamaño ISO es un paso de la escala de razón √2.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿Qué tiene que ver esto con el piano?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">En la afinación temperada, cada semitono multiplica la frecuencia por 2^(1/12) ≈ 1,0595: después de 12 pasos se llega exactamente al doble, una octava.</p>
+        </details>
+      </div>
+    </section>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script>
+    // __PURE_START__
+    const RAZONES = [
+      { id: 'semitono', grupo: 'Música', nombre: 'Semitono temperado (2^1/12)', valor: 2 ** (1 / 12) },
+      { id: 'segunda-menor', grupo: 'Música', nombre: 'Segunda menor (16:15)', valor: 16 / 15 },
+      { id: 'segunda-mayor', grupo: 'Música', nombre: 'Segunda mayor (9:8)', valor: 9 / 8 },
+      { id: 'tercera-menor', grupo: 'Música', nombre: 'Tercera menor (6:5)', valor: 6 / 5 },
+      { id: 'tercera-mayor', grupo: 'Música', nombre: 'Tercera mayor (5:4)', valor: 5 / 4 },
+      { id: 'cuarta', grupo: 'Música', nombre: 'Cuarta justa (4:3)', valor: 4 / 3 },
+      { id: 'quinta', grupo: 'Música', nombre: 'Quinta justa (3:2)', valor: 3 / 2 },
+      { id: 'sexta-mayor', grupo: 'Música', nombre: 'Sexta mayor (5:3)', valor: 5 / 3 },
+      { id: 'octava', grupo: 'Música', nombre: 'Octava (2:1)', valor: 2 },
+      { id: 'aureo', grupo: 'Números metálicos', nombre: 'Áureo φ', valor: (1 + Math.sqrt(5)) / 2 },
+      { id: 'plata', grupo: 'Números metálicos', nombre: 'Plata (1 + √2)', valor: 1 + Math.SQRT2 },
+      { id: 'bronce', grupo: 'Números metálicos', nombre: 'Bronce', valor: (3 + Math.sqrt(13)) / 2 },
+      { id: 'iso', grupo: 'Otras', nombre: 'Papel ISO (√2)', valor: Math.SQRT2 },
+      { id: 'e', grupo: 'Otras', nombre: 'Número e', valor: Math.E },
+      { id: 'triple', grupo: 'Otras', nombre: 'Triple', valor: 3 },
+      { id: 'diez', grupo: 'Otras', nombre: 'Diez (órdenes de magnitud)', valor: 10 },
+    ];
+    const GRUPOS = [...new Set(RAZONES.map(r => r.grupo))];
+    const COLORES = ['#2563eb', '#dc2626', '#16a34a', '#9333ea'];
+    const R_MIN = 1.001, R_MAX = 10;
+    const DEFECTO = { base: 1, abajo: 3, arriba: 8, razones: [RAZONES.find(r => r.id === 'aureo').valor], log: false, forma: 'escalera' };
+
+    const serie = (base, r, abajo, arriba) => Array.from({ length: abajo + arriba + 1 }, (_, i) => ({ n: i - abajo, v: base * r ** (i - abajo) }));
+
+    // Pasos para duplicar y para multiplicar por 10: log(k) / log(r).
+    const metricas = (r) => ({ duplica: Math.log(2) / Math.log(r), decuplica: Math.log(10) / Math.log(r) });
+
+    const presetDe = (r) => RAZONES.find(p => Math.abs(p.valor - r) < 5e-5)?.id || '';
+
+    // Paso de grilla "lindo" (1, 2 o 5 × 10^k).
+    function pasoGrilla(bruto) {
+      const p = 10 ** Math.floor(Math.log10(bruto)), m = bruto / p;
+      return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+    }
+
+    // Número legible: separadores en los grandes, exponente en los extremos.
+    function fmt(v, sig = 6) {
+      if (!Number.isFinite(v)) return '—';
+      if (v !== 0 && (Math.abs(v) >= 1e12 || Math.abs(v) < 1e-4)) return v.toExponential(Math.min(sig - 1, 3)).replace('.', ',');
+      // Con más cifras enteras que `sig`, se redondea al entero: 1.234.567 y no un engañoso 1.234.570.
+      return v.toLocaleString('es-AR', Math.abs(v) >= 10 ** sig ? { maximumFractionDigits: 0 } : { maximumSignificantDigits: sig });
+    }
+
+    // Geometría del gráfico comparativo (y lineal desde 0, o logarítmica por décadas).
+    function geometriaGrafico(valores, abajo, arriba, log) {
+      const W = 640, H = 300, L = 58, R = 14, T = 12, B = 26;
+      const todos = valores.flatMap(s => s.vs.map(p => p.v));
+      const f = log ? Math.log10 : (v) => v;
+      let y0 = log ? Math.log10(Math.min(...todos)) : 0, y1 = f(Math.max(...todos));
+      if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1; }
+      const px = (n) => L + (n + abajo) / (abajo + arriba) * (W - L - R);
+      const py = (v) => H - B - (f(v) - y0) / (y1 - y0) * (H - T - B);
+      const ty = [];
+      if (log) {
+        const paso = Math.max(1, Math.ceil((y1 - y0) / 6));
+        for (let k = Math.ceil(y0 / paso) * paso; k <= y1 + 1e-9; k += paso) ty.push({ y: py(10 ** k), texto: fmt(10 ** k, 3) });
+      } else {
+        const s = pasoGrilla(y1 / 5);
+        for (let k = 0; k * s <= y1 * (1 + 1e-9); k++) ty.push({ y: py(k * s), texto: fmt(k * s, 4) });
+      }
+      const cada = abajo + arriba > 16 ? 2 : 1, tx = [];
+      for (let n = -abajo; n <= arriba; n++) if (n % cada === 0) tx.push({ n, x: px(n) });
+      const lineas = valores.map(s => {
+        const puntos = s.vs.map(p => ({ ...p, x: px(p.n), y: py(p.v) }));
+        return { puntos, pts: puntos.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ') };
+      });
+      return { W, H, L, R, T, B, ty, tx, lineas };
+    }
+
+    // Círculos en fila con diámetro proporcional al valor, apoyados en un piso y escalados para entrar.
+    function geometriaEscalera(vs) {
+      const W = 640, H = 220, piso = 190, hueco = 6, maxD = piso - 10;
+      const max = Math.max(...vs.map(p => p.v)), suma = vs.reduce((s, p) => s + p.v, 0);
+      const k = Math.min((W - hueco * (vs.length + 1)) / suma, maxD / max);
+      let x = (W - (suma * k + hueco * (vs.length - 1))) / 2; // fila centrada
+      const circulos = vs.map((p, i) => {
+        const d = p.v * k, c = { ...p, x: x + d / 2, y: piso - Math.max(d / 2, 1.5), r: Math.max(d / 2, 1.5), t: i / Math.max(1, vs.length - 1) };
+        x += d + hueco;
+        return c;
+      });
+      // Etiqueta del paso solo si hay lugar (o en la base).
+      let ultimo = -Infinity;
+      for (const c of circulos) { c.etiqueta = c.n === 0 || c.x - ultimo >= 18; if (c.etiqueta) ultimo = c.x; }
+      return { W, H, piso, circulos };
+    }
+
+    // Espiral logarítmica: cada cuarto de vuelta multiplica la distancia al centro por r.
+    // Se encuadra por su caja real (crece hacia un lado), con escala uniforme para no deformarla.
+    function geometriaEspiral(base, r, abajo, arriba) {
+      const W = 640, H = 340, m = 22;
+      const unidad = (n) => { const rho = r ** (n - arriba); return { x: rho * Math.cos(n * Math.PI / 2), y: -rho * Math.sin(n * Math.PI / 2) }; };
+      const muestras = [];
+      for (let n = -abajo; n <= arriba + 1e-9; n += 1 / 16) muestras.push(unidad(n));
+      const xs = muestras.map(p => p.x), ys = muestras.map(p => p.y);
+      const x0 = Math.min(0, ...xs), x1 = Math.max(0, ...xs), y0 = Math.min(0, ...ys), y1 = Math.max(0, ...ys);
+      const k = Math.min((W - 2 * m) / (x1 - x0), (H - 2 * m) / (y1 - y0));
+      const ox = (W - (x1 - x0) * k) / 2 - x0 * k, oy = (H - (y1 - y0) * k) / 2 - y0 * k;
+      const aPx = (p) => ({ x: ox + p.x * k, y: oy + p.y * k });
+      const centro = aPx({ x: 0, y: 0 });
+      const puntos = serie(base, r, abajo, arriba).map(p => {
+        const q = aPx(unidad(p.n));
+        return { ...p, ...q, etiqueta: p.n === 0 || Math.hypot(q.x - centro.x, q.y - centro.y) > 14 };
+      });
+      const d = 'M' + muestras.map(aPx).map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L');
+      return { W, H, cx: centro.x, cy: centro.y, d, puntos };
+    }
+
+    function normalizar(raw) {
+      const num = (v, lo, hi, def) => { const n = Number(v); return Number.isFinite(n) && n >= lo && n <= hi ? n : def; };
+      const razones = (Array.isArray(raw?.razones) ? raw.razones : []).map(Number).filter(r => r >= R_MIN && r <= R_MAX).slice(0, COLORES.length);
+      return {
+        base: num(raw?.base, 1e-6, 1e9, DEFECTO.base),
+        abajo: Math.round(num(raw?.abajo, 0, 12, DEFECTO.abajo)),
+        arriba: Math.round(num(raw?.arriba, 1, 24, DEFECTO.arriba)),
+        razones: razones.length ? razones : [...DEFECTO.razones],
+        log: raw?.log === true,
+        forma: raw?.forma === 'espiral' ? 'espiral' : 'escalera',
+      };
+    }
+    // __PURE_END__
+
+    const STORAGE_KEY = 'escalas';
+    const parametro = new URLSearchParams(location.search).get('e');
+    let vieneDeUrl = parametro !== null, idSiguiente = 1, noticeTimer, resetTimer;
+    const conId = (r) => ({ id: idSiguiente++, r });
+
+    function inicial() {
+      try {
+        return normalizar(JSON.parse(vieneDeUrl ? parametro : localStorage.getItem(STORAGE_KEY)));
+      } catch { return normalizar(null); }
+    }
+
+    Vue.createApp({
+      data() {
+        const e = inicial();
+        return {
+          base: e.base, abajo: e.abajo, arriba: e.arriba, series: e.razones.map(conId), log: e.log, forma: e.forma,
+          activa: 0, notice: '', resetArmed: false, RAZONES, GRUPOS, COLORES,
+        };
+      },
+      computed: {
+        estado() {
+          return { base: this.base, abajo: this.abajo, arriba: this.arriba, razones: this.series.map(s => s.r), log: this.log, forma: this.forma };
+        },
+        pasos() { return Array.from({ length: this.abajo + this.arriba + 1 }, (_, i) => i - this.abajo); },
+        valores() { return this.series.map(s => ({ id: s.id, vs: serie(this.base, s.r, this.abajo, this.arriba) })); },
+        serieActiva() { return this.series[Math.min(this.activa, this.series.length - 1)]; },
+        color() { return COLORES[Math.min(this.activa, this.series.length - 1)]; },
+        grafico() { return geometriaGrafico(this.valores, this.abajo, this.arriba, this.log); },
+        escalera() { return geometriaEscalera(serie(this.base, this.serieActiva.r, this.abajo, this.arriba)); },
+        espiral() { return geometriaEspiral(this.base, this.serieActiva.r, this.abajo, this.arriba); },
+      },
+      watch: {
+        estado: {
+          deep: true,
+          handler(e) {
+            if (vieneDeUrl) return; // un link compartido no pisa lo guardado
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(e)); } catch { /* modo privado */ }
+          },
+        },
+      },
+      methods: {
+        fmt, metricas, presetDe,
+        redondear(v) { return parseFloat(v.toFixed(4)); },
+        aviso(msg) { this.notice = msg; clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { this.notice = ''; }, 2500); },
+        usarPreset(s, id) { s.r = RAZONES.find(p => p.id === id).valor; },
+        fijarRazon(s, input) {
+          const r = Number(input.value);
+          if (r >= R_MIN && r <= R_MAX) { s.r = r; return; }
+          this.aviso(`La razón va de ${R_MIN} a ${R_MAX}.`);
+          input.value = this.redondear(s.r);
+        },
+        fijarBase(input) {
+          const b = Number(input.value);
+          if (b > 0 && b <= 1e9) { this.base = b; return; }
+          this.aviso('La base tiene que ser un número positivo.');
+          input.value = this.base;
+        },
+        agregar() {
+          // Propone una razón que todavía no esté: así la comparación se ve enseguida.
+          const usadas = this.series.map(s => s.r);
+          const p = ['quinta', 'octava', 'iso', 'tercera-mayor'].map(id => RAZONES.find(r => r.id === id)).find(r => !usadas.some(u => Math.abs(u - r.valor) < 1e-9));
+          this.series.push(conId(p ? p.valor : 1.1));
+          this.activa = this.series.length - 1;
+        },
+        quitar(i) {
+          this.series.splice(i, 1);
+          if (this.activa >= this.series.length) this.activa = this.series.length - 1;
+        },
+        async copiarCsv() {
+          const filas = [['paso', ...this.series.map(s => s.r)], ...this.pasos.map((n, k) => [n, ...this.valores.map(s => s.vs[k].v)])];
+          try { await navigator.clipboard.writeText(filas.map(f => f.join(',')).join('\n')); this.aviso('CSV copiado'); } catch { this.aviso('No se pudo copiar'); }
+        },
+        async compartir() {
+          const url = `${location.origin}${location.pathname}?e=${encodeURIComponent(JSON.stringify(this.estado))}`;
+          try { await navigator.clipboard.writeText(url); this.aviso('Link copiado'); } catch { this.aviso('No se pudo copiar el link'); }
+        },
+        reset() {
+          if (!this.resetArmed) {
+            this.resetArmed = true;
+            clearTimeout(resetTimer);
+            resetTimer = setTimeout(() => { this.resetArmed = false; }, 5000);
+            return;
+          }
+          clearTimeout(resetTimer);
+          this.resetArmed = false;
+          try { localStorage.removeItem(STORAGE_KEY); } catch { /* modo privado */ }
+          history.replaceState(null, '', location.pathname);
+          vieneDeUrl = false;
+          const d = normalizar(null);
+          Object.assign(this, { base: d.base, abajo: d.abajo, arriba: d.arriba, series: d.razones.map(conId), log: d.log, forma: d.forma, activa: 0 });
+          this.aviso('Todo reiniciado.');
+        },
+      },
+    }).mount('#app');
+
+    (() => {
+      const root = document.documentElement, btn = document.getElementById('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(root.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

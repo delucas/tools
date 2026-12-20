@@ -783,6 +783,68 @@ const CASOS = {
     ],
   },
 
+  escalas: {
+    exportar: ['RAZONES', 'serie', 'metricas', 'presetDe', 'fmt', 'geometriaGrafico', 'geometriaEscalera', 'geometriaEspiral', 'normalizar'],
+    pruebas: (t) => {
+      const cerca = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) < tol, `${a} != ${b}`);
+      return [
+        ['serie: b·rⁿ hacia abajo y hacia arriba', () => {
+          const s = t.serie(16, 1.25, 2, 3);
+          assert.deepEqual(plano(s.map(p => p.n)), [-2, -1, 0, 1, 2, 3]);
+          cerca(s[0].v, 10.24);
+          assert.equal(s[2].v, 16);
+          cerca(s[5].v, 31.25);
+        }],
+        ['metricas: pasos para duplicar y decuplicar', () => {
+          cerca(t.metricas(2).duplica, 1);
+          cerca(t.metricas(10).decuplica, 1);
+          cerca(t.metricas(2 ** (1 / 12)).duplica, 12, 1e-9);
+          cerca(t.metricas(1.08).duplica, 9.006, 1e-3);
+        }],
+        ['RAZONES y presetDe', () => {
+          assert.equal(new Set(t.RAZONES.map(r => r.id)).size, t.RAZONES.length);
+          assert.ok(t.RAZONES.every(r => r.valor > 1 && r.valor <= 10));
+          assert.equal(t.presetDe(1.5), 'quinta');
+          assert.equal(t.presetDe(1.618034), 'aureo');
+          assert.equal(t.presetDe(1.7), '');
+        }],
+        ['fmt: separadores y exponentes', () => {
+          assert.equal(t.fmt(1234567), '1.234.567');
+          assert.equal(t.fmt(1.5), '1,5');
+          assert.equal(t.fmt(1.23456789), '1,23457');
+          assert.equal(t.fmt(1234.5678, 3), '1.235');
+          assert.equal(t.fmt(2e13), '2,000e+13');
+          assert.equal(t.fmt(NaN), '—');
+        }],
+        ['geometrías: entran en el lienzo y respetan la razón', () => {
+          const vs = t.serie(1, 2, 3, 8);
+          const e = t.geometriaEscalera(vs);
+          assert.ok(e.circulos.every(c => c.x - c.r >= -1e-9 && c.x + c.r <= e.W + 1e-9 && c.y - c.r >= 0));
+          cerca(e.circulos[9].r / e.circulos[8].r, 2);
+          const g = t.geometriaGrafico([{ vs }], 3, 8, true);
+          const ys = g.lineas[0].puntos.map(p => p.y);
+          cerca(ys[0] - ys[1], ys[5] - ys[6], 1e-6); // en log, recta: saltos iguales
+          assert.ok(g.ty.length >= 2);
+          const sp = t.geometriaEspiral(1, 1.618, 2, 6);
+          const dist = (p) => Math.hypot(p.x - sp.cx, p.y - sp.cy);
+          cerca(dist(sp.puntos[5]) / dist(sp.puntos[4]), 1.618, 1e-9);
+          assert.ok(sp.puntos.every(p => p.x >= 0 && p.x <= sp.W && p.y >= 0 && p.y <= sp.H));
+        }],
+        ['normalizar: rangos y valores por defecto', () => {
+          const d = t.normalizar(null);
+          assert.equal(d.razones.length, 1);
+          assert.equal(d.base, 1);
+          const n = t.normalizar({ base: -3, abajo: 99, arriba: 5, razones: [1.5, 0.5, 20, 2, 3, 4, 5], log: true, forma: 'espiral' });
+          assert.equal(n.base, 1);
+          assert.equal(n.abajo, 3);
+          assert.deepEqual(plano(n.razones), [1.5, 2, 3, 4]);
+          assert.equal(n.log, true);
+          assert.equal(n.forma, 'espiral');
+        }],
+      ];
+    },
+  },
+
   graficador: {
     exportar: ['compilar', 'pasoGrilla', 'escena', 'aSvg', 'ajustarY', 'recordar', 'normalizar', 'aCompartido', 'desdeCompartido', 'VISTA', 'mapeo', 'moverVista', 'vistaValida', 'marcas'],
     pruebas: (t) => {

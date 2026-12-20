@@ -24,6 +24,11 @@ Hueco nuevo:
 
 9. **Cuotas vs. contado**: ¿conviene pagar en cuotas o de contado, ajustando por inflación mensual? Cuenta cotidiana en Argentina; encaja con `propinas`, `miti-miti` y `proporciones`, y con el diferencial rioplatense del FODA.
 
+Anotadas el 2026-12-20:
+
+10. ~~**Modular Scales**~~ ✅ hecha: `escalas`. (Lado matemático, la idea original): "una herramienta pequeña, inmediata y práctica para experimentar con proporciones, escalas y crecimiento multiplicativo". Base y razón → progresión geométrica hacia arriba y hacia abajo (b·rⁿ), varias razones comparadas en el mismo gráfico (lineal o log), razones famosas (áurea y metálicos, intervalos musicales, √2 de los papeles ISO) y datos como cuántos pasos hacen falta para duplicar (log 2 / log r). Dialoga con `metalicos`, `proporciones`, `papeles` y `graficador`.
+11. **Escala tipográfica modular**: la misma cuenta aplicada a tamaños de letra y espaciados (base en px, razón por intervalo musical, doble base opcional), con vista previa de texto y export a variables CSS en px o rem. Va en `🎨 Diseño`, junto a `fontoscope`; puede ser un modo de la anterior.
+
 Orden del catálogo: `🔧 Utilidades` creció hasta ser un cajón de sastre; se separó en `💻 Desarrollo`, `🔌 Dispositivos` y `🧰 Día a día` (ver commit correspondiente).
 
 ## Pospuesto en Taller PDF y Cuadernillo

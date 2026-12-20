@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%9F%A2%3C/text%3E%3C/svg%3E">
+  <title>Eco — Memoria de colores</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <style>
+    .tablero { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; max-width: 22rem; margin: 0 auto; touch-action: manipulation; user-select: none; }
+    .pad { aspect-ratio: 1; border: 0; border-radius: 1.25rem; opacity: 0.45; transition: opacity 0.08s, transform 0.08s; font-size: 1.1rem; color: rgba(0, 0, 0, 0.45); }
+    .pad.on { opacity: 1; transform: scale(1.04); box-shadow: 0 0 1.5rem currentColor; }
+    .tablero.bloqueado .pad { cursor: default; }
+    #grafico { width: 100%; height: 140px; display: block; }
+    p.signature { font-size: 0.8em; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+  </style>
+</head>
+<body>
+  <main class="container py-4" style="max-width: 720px">
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">🟢 Eco</h1>
+        <p class="text-body-secondary mb-0">Repetí la secuencia de colores, que crece una nota por ronda.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button id="reset" class="btn btn-outline-secondary btn-sm" type="button">🗑️ Reiniciar</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <div class="d-flex justify-content-around text-center mb-3">
+          <div><div class="small text-body-secondary">Ronda</div><div id="ronda" class="h4 mb-0 font-monospace">—</div></div>
+          <div><div class="small text-body-secondary">Récord</div><div id="record" class="h4 mb-0 font-monospace">—</div></div>
+        </div>
+        <div id="tablero" class="tablero bloqueado mb-3" aria-label="Colores"></div>
+        <div id="estado" class="text-center fw-semibold mb-3" role="status" aria-live="polite">Tocá ▶ Jugar para empezar.</div>
+        <div class="text-center">
+          <button id="jugar" class="btn btn-primary btn-lg" type="button">▶ Jugar</button>
+          <p class="small text-body-secondary mt-2 mb-0">Teclado: <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> o <kbd>Q</kbd> <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> · <kbd>Espacio</kbd> para jugar.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-2">🏆 Ranking <span class="text-body-secondary fw-normal small">· top 10</span></h2>
+        <p id="rank-vacio" class="text-body-secondary small mb-0">Todavía no hay partidas con puntaje.</p>
+        <div class="table-responsive">
+          <table id="rank-tabla" class="table table-sm small mb-0 d-none">
+            <thead><tr><th>#</th><th class="text-end">Rondas</th><th>Fecha</th><th class="text-end">Duración</th></tr></thead>
+            <tbody id="rank-cuerpo"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-2">📈 Histórico</h2>
+        <div id="resumen" class="row g-2 text-center mb-3"></div>
+        <canvas id="grafico" class="mb-3" aria-label="Rondas de las últimas partidas"></canvas>
+        <div class="table-responsive">
+          <table id="hist-tabla" class="table table-sm small mb-0 d-none">
+            <thead><tr><th>Fecha</th><th class="text-end">Rondas</th><th class="text-end">Duración</th></tr></thead>
+            <tbody id="hist-cuerpo"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <div id="notice" class="alert alert-success py-2 alert-flotante d-none" role="status"></div>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Cuántas cosas podemos recordar de una vez?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">El psicólogo George Miller propuso en 1956 el "número mágico 7 ± 2". Estudios posteriores lo bajan a unos 4 bloques; por eso ayuda agrupar la secuencia en pedazos.</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿De dónde viene este juego?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Los juegos electrónicos de repetir secuencias se popularizaron a fines de los 70; uno de los más famosos lo inventaron Ralph Baer y Howard Morrison en 1978. Baer también creó la primera consola hogareña, la Magnavox Odyssey.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿Por qué el más famoso se llama Simon?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Por el juego infantil "Simón dice" (<em>Simon says</em>): hay que hacer solo lo que ordena Simón, igual que acá hay que repetir solo lo que muestra la máquina.</p>
+        </details>
+      </div>
+    </section>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script>
+    // __PURE_START__
+    const PADS = [
+      { color: 'var(--bs-success)', midi: 60, teclas: ['1', 'q'] },
+      { color: 'var(--bs-danger)', midi: 64, teclas: ['2', 'w'] },
+      { color: 'var(--bs-warning)', midi: 67, teclas: ['3', 'a'] },
+      { color: 'var(--bs-primary)', midi: 72, teclas: ['4', 's'] },
+    ];
+    const MAX_HIST = 200, MAX_RANK = 10;
+
+    // Milisegundos entre notas al mostrar la secuencia: se acelera con las rondas.
+    const intervalo = (ronda) => Math.max(260, 650 - ronda * 25);
+
+    // Suma la partida al histórico (la más nueva primero) y al ranking (más rondas; a igualdad, la más vieja).
+    function registrar(estado, partida) {
+      const historial = [partida, ...estado.historial].slice(0, MAX_HIST);
+      const ranking = partida.r > 0
+        ? [...estado.ranking, partida].sort((a, b) => b.r - a.r || a.f.localeCompare(b.f)).slice(0, MAX_RANK)
+        : estado.ranking;
+      return { historial, ranking };
+    }
+
+    function resumen(historial) {
+      const n = historial.length;
+      return {
+        partidas: n,
+        mejor: n ? Math.max(...historial.map(p => p.r)) : 0,
+        promedio: n ? historial.reduce((s, p) => s + p.r, 0) / n : 0,
+        hoy: historial.filter(p => p.f.slice(0, 10) === new Date().toISOString().slice(0, 10)).length,
+      };
+    }
+
+    function normalizar(raw) {
+      const valida = (p) => p && typeof p.f === 'string' && Number.isInteger(p.r) && p.r >= 0 && Number.isFinite(p.s);
+      return {
+        historial: (Array.isArray(raw?.historial) ? raw.historial : []).filter(valida).slice(0, MAX_HIST),
+        ranking: (Array.isArray(raw?.ranking) ? raw.ranking : []).filter(valida).slice(0, MAX_RANK),
+      };
+    }
+    // __PURE_END__
+
+    const STORAGE_KEY = 'eco';
+    const $ = (id) => document.getElementById(id);
+    let estado = (() => { try { return normalizar(JSON.parse(localStorage.getItem(STORAGE_KEY))); } catch { return normalizar(null); } })();
+    let secuencia = [], pos = 0, fase = 'quieto', inicio = 0, juego = 0, ctx = null;
+
+    function guardar() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(estado)); } catch { /* modo privado */ }
+    }
+
+    // --- Sonido ---
+    function audio() {
+      ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    }
+    function tono(f, dur, tipo = 'sine', vol = 0.3) {
+      const c = audio(), osc = c.createOscillator(), g = c.createGain(), t = c.currentTime;
+      osc.type = tipo;
+      osc.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g).connect(c.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    }
+    const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
+
+    // --- Tablero ---
+    $('tablero').innerHTML = PADS.map((p, i) =>
+      `<button class="pad fw-bold" type="button" data-i="${i}" style="background:${p.color}" aria-label="Color ${i + 1}">${i + 1}</button>`).join('');
+    const pads = [...$('tablero').children];
+
+    function encender(i, ms) {
+      tono(hz(PADS[i].midi), ms / 1000 + 0.1);
+      pads[i].classList.add('on');
+      setTimeout(() => pads[i].classList.remove('on'), ms);
+    }
+    const esperar = (ms) => new Promise(r => setTimeout(r, ms));
+
+    async function mostrar() {
+      const id = juego;
+      fase = 'mostrando';
+      $('tablero').classList.add('bloqueado');
+      $('ronda').textContent = secuencia.length;
+      $('estado').textContent = '👀 Mirá…';
+      const paso = intervalo(secuencia.length);
+      await esperar(600);
+      for (const i of secuencia) {
+        if (id !== juego) return; // se reinició en el medio
+        encender(i, paso * 0.7);
+        await esperar(paso);
+      }
+      if (id !== juego) return;
+      fase = 'turno';
+      pos = 0;
+      $('tablero').classList.remove('bloqueado');
+      $('estado').textContent = '👆 Tu turno';
+    }
+
+    function empezar() {
+      audio(); // desbloquea el audio con el toque
+      juego++;
+      secuencia = [Math.floor(Math.random() * PADS.length)];
+      inicio = Date.now();
+      $('jugar').textContent = '↺ Empezar de nuevo';
+      mostrar();
+    }
+
+    function apretar(i) {
+      if (fase !== 'turno') return;
+      if (i !== secuencia[pos]) return perder(i);
+      encender(i, 220);
+      if (++pos < secuencia.length) return;
+      fase = 'mostrando';
+      $('estado').textContent = '✅ ¡Bien!';
+      secuencia.push(Math.floor(Math.random() * PADS.length));
+      setTimeout(mostrar, 400);
+    }
+
+    function perder(i) {
+      fase = 'quieto';
+      juego++;
+      tono(110, 0.7, 'sawtooth', 0.2);
+      pads[i].classList.add('on');
+      setTimeout(() => pads[i].classList.remove('on'), 700);
+      // Marca cuál era el que tocaba.
+      setTimeout(() => encender(secuencia[pos], 500), 750);
+      $('tablero').classList.add('bloqueado');
+      const r = secuencia.length - 1, recordPrevio = resumen(estado.historial).mejor;
+      estado = registrar(estado, { f: new Date().toISOString(), r, s: Math.round((Date.now() - inicio) / 1000) });
+      guardar();
+      $('estado').textContent = r > recordPrevio ? `🏆 ¡Nuevo récord: ${r} rondas!` : `❌ Fin: ${r} ronda${r === 1 ? '' : 's'}.`;
+      $('jugar').textContent = '▶ Jugar otra';
+      pintar();
+    }
+
+    $('tablero').addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('[data-i]');
+      if (b) { e.preventDefault(); apretar(Number(b.dataset.i)); }
+    });
+    $('jugar').addEventListener('click', empezar);
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (e.key === ' ' && fase === 'quieto') { e.preventDefault(); empezar(); return; }
+      const i = PADS.findIndex(p => p.teclas.includes(e.key.toLowerCase()));
+      if (i >= 0) { e.preventDefault(); apretar(i); }
+    });
+
+    // --- Ranking e histórico ---
+    const fecha = (iso) => new Date(iso).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const dur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+    function pintar() {
+      const res = resumen(estado.historial);
+      $('record').textContent = res.mejor || '—';
+      $('rank-vacio').classList.toggle('d-none', estado.ranking.length > 0);
+      $('rank-tabla').classList.toggle('d-none', !estado.ranking.length);
+      $('rank-cuerpo').innerHTML = estado.ranking.map((p, i) =>
+        `<tr><td>${['🥇', '🥈', '🥉'][i] || i + 1}</td><td class="text-end fw-semibold">${p.r}</td><td>${fecha(p.f)}</td><td class="text-end">${dur(p.s)}</td></tr>`).join('');
+      $('resumen').innerHTML = [['Partidas', res.partidas], ['Hoy', res.hoy], ['Mejor', res.mejor], ['Promedio', res.promedio.toFixed(1)]]
+        .map(([k, v]) => `<div class="col-6 col-sm-3"><div class="border rounded py-2"><div class="small text-body-secondary">${k}</div><div class="fw-bold">${v}</div></div></div>`).join('');
+      $('hist-tabla').classList.toggle('d-none', !estado.historial.length);
+      $('hist-cuerpo').innerHTML = estado.historial.slice(0, 10).map(p =>
+        `<tr><td>${fecha(p.f)}</td><td class="text-end">${p.r}</td><td class="text-end">${dur(p.s)}</td></tr>`).join('');
+      dibujar();
+    }
+
+    // Barras de las últimas 50 partidas (la más nueva a la derecha) y el promedio como línea.
+    function dibujar() {
+      const cv = $('grafico'), r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+      if (cv.width !== w * r) { cv.width = w * r; cv.height = h * r; }
+      const g = cv.getContext('2d'), css = getComputedStyle(document.documentElement);
+      g.setTransform(r, 0, 0, r, 0, 0);
+      g.clearRect(0, 0, w, h);
+      const datos = estado.historial.slice(0, 50).reverse();
+      g.fillStyle = css.getPropertyValue('--bs-secondary-color');
+      g.font = '12px system-ui';
+      if (!datos.length) { g.fillText('Jugá una partida para ver tu evolución.', 8, h / 2); return; }
+      const max = Math.max(5, ...datos.map(p => p.r)), ancho = w / 50, y = (v) => h - 16 - v / max * (h - 24);
+      g.fillText(`máx ${max}`, 4, 12);
+      g.fillStyle = css.getPropertyValue('--bs-primary');
+      datos.forEach((p, i) => g.fillRect(w - (datos.length - i) * ancho + 1, y(p.r), ancho - 2, h - 16 - y(p.r)));
+      const prom = resumen(datos).promedio;
+      g.strokeStyle = css.getPropertyValue('--bs-danger');
+      g.setLineDash([4, 4]);
+      g.beginPath(); g.moveTo(0, y(prom)); g.lineTo(w, y(prom)); g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = css.getPropertyValue('--bs-secondary-color');
+      g.fillText(`promedio ${prom.toFixed(1)} · últimas ${datos.length}`, 4, h - 2);
+    }
+
+    // --- Aviso ---
+    let noticeTimer;
+    function avisar(texto) {
+      $('notice').textContent = texto;
+      $('notice').classList.remove('d-none');
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => $('notice').classList.add('d-none'), 2500);
+    }
+
+    // --- Reiniciar (dos toques): borra ranking e histórico ---
+    const resetBtn = $('reset');
+    let resetArmada = false, resetTimer;
+    function resetDesarmar() { resetArmada = false; resetBtn.textContent = '🗑️ Reiniciar'; resetBtn.classList.remove('btn-danger'); resetBtn.classList.add('btn-outline-secondary'); }
+    resetBtn.addEventListener('click', () => {
+      if (!resetArmada) { resetArmada = true; resetBtn.textContent = '¿Seguro? Tocá de nuevo'; resetBtn.classList.remove('btn-outline-secondary'); resetBtn.classList.add('btn-danger'); clearTimeout(resetTimer); resetTimer = setTimeout(resetDesarmar, 5000); return; }
+      clearTimeout(resetTimer); resetDesarmar();
+      try { localStorage.removeItem(STORAGE_KEY); } catch { /* modo privado */ }
+      history.replaceState(null, '', location.pathname);
+      juego++;
+      fase = 'quieto';
+      estado = normalizar(null);
+      $('ronda').textContent = '—';
+      $('estado').textContent = 'Tocá ▶ Jugar para empezar.';
+      $('jugar').textContent = '▶ Jugar';
+      $('tablero').classList.add('bloqueado');
+      pintar();
+      avisar('Ranking e histórico borrados.');
+    });
+
+    // --- Tema ---
+    (() => {
+      const root = document.documentElement, btn = $('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; dibujar(); };
+      apply(root.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+
+    pintar();
+    window.addEventListener('resize', dibujar);
+  </script>
+</body>
+</html>

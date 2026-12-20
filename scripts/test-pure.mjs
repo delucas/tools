@@ -783,6 +783,42 @@ const CASOS = {
     ],
   },
 
+  eco: {
+    exportar: ['PADS', 'intervalo', 'registrar', 'resumen', 'normalizar'],
+    pruebas: (t) => [
+      ['PADS: 4 colores con teclas únicas', () => {
+        assert.equal(t.PADS.length, 4);
+        assert.equal(new Set(t.PADS.flatMap(p => p.teclas)).size, 8);
+      }],
+      ['intervalo: se acelera y tiene piso', () => {
+        assert.ok(t.intervalo(1) > t.intervalo(10));
+        assert.equal(t.intervalo(1000), 260);
+      }],
+      ['registrar: histórico primero lo nuevo, ranking por rondas y antigüedad', () => {
+        let e = t.normalizar(null);
+        e = t.registrar(e, { f: '2026-01-01T10:00:00Z', r: 5, s: 30 });
+        e = t.registrar(e, { f: '2026-01-02T10:00:00Z', r: 0, s: 2 });
+        e = t.registrar(e, { f: '2026-01-03T10:00:00Z', r: 5, s: 40 });
+        e = t.registrar(e, { f: '2026-01-04T10:00:00Z', r: 9, s: 70 });
+        assert.deepEqual(plano(e.historial.map(p => p.r)), [9, 5, 0, 5]);
+        assert.deepEqual(plano(e.ranking.map(p => p.f.slice(8, 10))), ['04', '01', '03']);
+        for (let i = 0; i < 20; i++) e = t.registrar(e, { f: `2026-02-${String(i + 1).padStart(2, '0')}T00:00:00Z`, r: 1, s: 1 });
+        assert.equal(e.ranking.length, 10);
+        assert.equal(e.ranking[0].r, 9);
+      }],
+      ['resumen y normalizar', () => {
+        const r = t.resumen([{ f: '2020-01-01', r: 2 }, { f: '2020-01-01', r: 6 }]);
+        assert.equal(r.partidas, 2);
+        assert.equal(r.mejor, 6);
+        assert.equal(r.promedio, 4);
+        assert.deepEqual(plano(t.resumen([])), { partidas: 0, mejor: 0, promedio: 0, hoy: 0 });
+        const n = t.normalizar({ historial: [{ f: 'x', r: 3, s: 5 }, { f: 'y', r: -1, s: 1 }, null], ranking: 'mal' });
+        assert.equal(n.historial.length, 1);
+        assert.deepEqual(plano(n.ranking), []);
+      }],
+    ],
+  },
+
   rueca: {
     exportar: ['NOTAS', 'BORRADORES', 'frecuencia', 'limpiar', 'buscar', 'normalizar'],
     pruebas: (t) => [

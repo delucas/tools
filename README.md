@@ -96,6 +96,7 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`fortaleza`](./fortaleza) | 🏰 Fortaleza: cuánto aguanta tu contraseña, con entropía, patrones detectados y tiempo de crackeo por escenario. |
 | [`joystick`](./joystick) | 🎮 Joystick: probá botones, gatillos y palancas, con deriva, zona muerta, circularidad y vibración. |
 | [`pantalla`](./pantalla) | 🖥️ Pantalla: píxeles muertos, colores, degradés, damero de 1 px y frecuencia de refresco. |
+| [`eco`](./eco) | 🟢 Eco: repetí la secuencia de colores que crece cada ronda, con ranking, histórico y gráfico de evolución. |
 | [`rueca`](./rueca) | 🧶 Rueca: el bastón de Loom con las teclas del juego, y un libro de patrones para anotar los borradores de tu partida. |
 
 Cada carpeta tiene su propio `README.md` con el detalle de uso.

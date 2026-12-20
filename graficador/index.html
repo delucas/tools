@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%93%88%3C/text%3E%3C/svg%3E">
+  <title>Graficador — y = f(x)</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.5.42/vue.global.prod.min.js"
+    integrity="sha512-PREsKi18CyKMgwXMJWtvkzinqjiN0znVfDovmVadp7pKiUpyNGtq7bD2fKElDBmdfH4DGJz8pmAdgihN8NZ8TQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <style>
+    [v-cloak] { display: none; }
+    #lienzo { width: 100%; aspect-ratio: 16 / 10; display: block; touch-action: none; cursor: crosshair; border-radius: var(--bs-border-radius); }
+    #app input { font-size: 16px; }
+    .expr { font-family: var(--bs-font-monospace); }
+    .input-group > .color { width: 2.75rem; padding: 0.25rem; flex: 0 0 auto; }
+    p.signature { font-size: 0.8em; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+  </style>
+</head>
+<body>
+  <main id="app" class="container py-4" style="max-width: 900px" v-cloak>
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">📈 Graficador</h1>
+        <p class="text-body-secondary mb-0">Varias funciones y = f(x) en el mismo gráfico, con zoom, memoria y exportación.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-outline-secondary btn-sm" type="button" @click="compartir">🔗 Compartir</button>
+        <button class="btn btn-sm" :class="resetArmed ? 'btn-danger' : 'btn-outline-secondary'" type="button" @click="reset">{{ resetArmed ? '¿Seguro? Tocá de nuevo' : '🗑️ Reiniciar' }}</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-2">Funciones</h2>
+        <div class="vstack gap-2 mb-2">
+          <div v-for="(c, i) in curvas" :key="c.id">
+            <div class="input-group">
+              <input class="form-control form-control-color color" type="color" v-model="c.color" :aria-label="`Color de la función ${i + 1}`">
+              <span class="input-group-text expr">y =</span>
+              <input :ref="el => fijarEntrada(c.id, el)" class="form-control expr" :class="{ 'is-invalid': c.expr.trim() && !compiladas[i].ok }" type="text"
+                v-model="c.expr" @change="recordarExpr(c.expr)" @keydown.enter="recordarExpr(c.expr); agregar()" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="x^2 - 3" :aria-label="`Función ${i + 1}`">
+              <button class="btn btn-outline-secondary" type="button" @click="c.visible = !c.visible" :title="c.visible ? 'Ocultar' : 'Mostrar'">{{ c.visible ? '👁️' : '🙈' }}</button>
+              <button class="btn btn-outline-secondary" type="button" @click="quitar(i)" title="Quitar">×</button>
+            </div>
+            <div v-if="c.expr.trim() && !compiladas[i].ok" class="small text-danger mt-1">{{ compiladas[i].error }}</div>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+          <button class="btn btn-outline-primary btn-sm" type="button" @click="agregar()" :disabled="curvas.length >= MAX_CURVAS">＋ Agregar función</button>
+          <span class="small text-body-secondary">Enter agrega otra · funciones: <code>sin cos tan sqrt abs exp ln log</code> y más · <code>x!</code> · <code>2x</code> = <code>2*x</code> · <code>pi</code>, <code>e</code></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <canvas id="lienzo" aria-label="Gráfico de las funciones" @pointerdown="bajar" @pointermove="mover" @pointerup="subir" @pointercancel="subir" @pointerleave="salir"></canvas>
+        <div class="small mt-2" style="min-height: 1.5em" aria-live="polite">
+          <template v-if="lectura">
+            <span class="me-3 font-monospace">x = {{ lectura.x }}</span>
+            <span v-for="l in lectura.ys" :key="l.id" class="me-3 font-monospace" :style="{ color: l.color }">{{ l.expr }} = {{ l.y }}</span>
+          </template>
+          <span v-else class="text-body-secondary">Arrastrá para mover · rueda o pellizco para zoom · pasá el mouse o tocá para leer valores.</span>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+          <div class="btn-group btn-group-sm">
+            <button class="btn btn-outline-secondary" type="button" @click="zoom(0.8)" title="Acercar">＋</button>
+            <button class="btn btn-outline-secondary" type="button" @click="zoom(1.25)" title="Alejar">−</button>
+          </div>
+          <button class="btn btn-outline-secondary btn-sm" type="button" @click="vistaInicial">⟲ Vista inicial</button>
+          <button class="btn btn-outline-secondary btn-sm" type="button" @click="unoAUno" :disabled="vista.lx || vista.ly" title="Misma escala en x e y">1:1</button>
+          <div class="btn-group btn-group-sm" role="group" aria-label="Escalas logarítmicas">
+            <template v-for="eje in ['x', 'y']" :key="eje">
+              <input :id="'log-' + eje" class="btn-check" type="checkbox" autocomplete="off" :checked="vista['l' + eje]" @change="escalaLog(eje, $event.target.checked)">
+              <label class="btn btn-outline-secondary" :for="'log-' + eje" :title="`Escala logarítmica en ${eje}`">log {{ eje }}</label>
+            </template>
+          </div>
+          <button class="btn btn-outline-secondary btn-sm" type="button" @click="ajustar" title="Ajustar el eje y a las funciones visibles">↕ Ajustar y</button>
+          <span class="flex-grow-1"></span>
+          <button class="btn btn-outline-secondary btn-sm" type="button" @click="copiarImagen">📋 Copiar imagen</button>
+          <button class="btn btn-outline-secondary btn-sm" type="button" @click="descargar('png')">⬇️ PNG</button>
+          <button class="btn btn-outline-secondary btn-sm" type="button" @click="descargar('svg')">⬇️ SVG</button>
+        </div>
+        <details class="mt-3">
+          <summary class="small fw-semibold">Rango</summary>
+          <div class="row g-2 mt-1">
+            <div v-for="k in ['x0', 'x1', 'y0', 'y1']" :key="k" class="col-6 col-sm-3">
+              <label :for="'r-' + k" class="form-label small mb-1">{{ { x0: 'x mín', x1: 'x máx', y0: 'y mín', y1: 'y máx' }[k] }}</label>
+              <input :id="'r-' + k" class="form-control form-control-sm" type="number" step="any" :value="redondear(vista[k])" @change="fijarRango(k, $event.target)">
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <div class="row g-3 mb-3">
+      <div class="col-12 col-md-6">
+        <section class="card h-100">
+          <div class="card-body">
+            <h2 class="h6 mb-2">💾 Memoria <span class="fw-normal small text-body-secondary">· gráficos guardados</span></h2>
+            <form class="input-group input-group-sm mb-2" @submit.prevent="memorizar">
+              <input v-model.trim="nombreMemoria" class="form-control" type="text" maxlength="40" placeholder="Nombre (opcional)" aria-label="Nombre del gráfico">
+              <button class="btn btn-outline-primary" type="submit" :disabled="!validas.length">Guardar</button>
+            </form>
+            <p v-if="!memoria.length" class="small text-body-secondary mb-0">Guardá el gráfico actual (funciones, colores y rango) para volver a abrirlo después.</p>
+            <ul v-else class="list-group list-group-flush small">
+              <li v-for="(m, i) in memoria" :key="m.f + i" class="list-group-item d-flex align-items-center gap-2 px-0">
+                <button class="btn btn-link btn-sm p-0 text-start flex-grow-1 text-decoration-none" type="button" @click="abrir(m)">
+                  <span class="fw-semibold">{{ m.nombre }}</span>
+                  <span class="d-block text-body-secondary expr text-truncate" style="max-width: 18rem">{{ m.curvas.map(c => c.expr).join(' · ') }}</span>
+                </button>
+                <button class="btn btn-outline-secondary btn-sm" type="button" @click="memoria.splice(i, 1)" :aria-label="`Borrar ${m.nombre}`">×</button>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </div>
+      <div class="col-12 col-md-6">
+        <section class="card h-100">
+          <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+              <h2 class="h6 mb-0">🕘 Histórico <span class="fw-normal small text-body-secondary">· un toque y se suma</span></h2>
+              <button v-if="historial.length" class="btn btn-outline-secondary btn-sm" type="button" @click="historial = []">Vaciar</button>
+            </div>
+            <p v-if="!historial.length" class="small text-body-secondary mb-0">Acá aparecen las funciones que escribiste.</p>
+            <div v-else class="d-flex flex-wrap gap-2">
+              <button v-for="h in historial" :key="h" class="btn btn-outline-secondary btn-sm expr" type="button" @click="agregar(h)">{{ h }}</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div v-if="notice" class="alert alert-success py-2 alert-flotante" role="status">{{ notice }}</div>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <h2 class="h6 mb-3">🧠 Trivias</h2>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Por qué se llaman coordenadas cartesianas?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Por René Descartes (Cartesius en latín), que en <em>La Géométrie</em> (1637) unió el álgebra con la geometría: una ecuación se vuelve una curva y una curva, una ecuación.</p>
+        </details>
+        <details class="mb-2">
+          <summary class="fw-semibold">¿Quién empezó a decir "función"?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Leibniz, a fines del siglo XVII. La notación f(x) la popularizó Euler en el siglo XVIII.</p>
+        </details>
+        <details>
+          <summary class="fw-semibold">¿Por qué algunos graficadores dibujan rayas verticales en tan(x)?</summary>
+          <p class="small text-body-secondary mb-0 mt-1">Porque unen dos muestras vecinas, una muy positiva y otra muy negativa, a cada lado de la asíntota. Acá se evalúa el punto medio: si no queda entre las dos, se corta el trazo.</p>
+        </details>
+      </div>
+    </section>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script>
+    // __PURE_START__
+    // Γ por Lanczos (g = 7); los negativos por reflexión. Polos en 0, −1, −2…: NaN, y el gráfico corta ahí.
+    const LANCZOS = [676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059,
+      12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+    function gamma(z) {
+      if (z <= 0 && Number.isInteger(z)) return NaN;
+      if (z < 0.5) return Math.PI / (Math.sin(Math.PI * z) * gamma(1 - z));
+      if (z > 171.7) return Infinity;
+      z -= 1;
+      const t = z + 7.5;
+      const a = LANCZOS.reduce((s, c, i) => s + c / (z + i + 1), 0.99999999999980993);
+      return Math.sqrt(2 * Math.PI) * t ** (z + 0.5) * Math.exp(-t) * a;
+    }
+    // x! = Γ(x + 1); exacto para enteros de 0 a 170.
+    function factorial(x) {
+      if (!Number.isInteger(x) || x < 0 || x > 170) return gamma(x + 1);
+      let r = 1;
+      for (let i = 2; i <= x; i++) r *= i;
+      return r;
+    }
+
+    const FUNCIONES = {
+      sin: Math.sin, sen: Math.sin, cos: Math.cos, tan: Math.tan, tg: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan,
+      sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, exp: Math.exp,
+      ln: Math.log, log: Math.log10, log10: Math.log10, log2: Math.log2, floor: Math.floor, ceil: Math.ceil, round: Math.round, sign: Math.sign, gamma,
+    };
+    const CONSTANTES = { pi: Math.PI, 'π': Math.PI, e: Math.E };
+    const OPERADORES = { '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => a / b, '^': Math.pow };
+    const NOMBRES = [...Object.keys(FUNCIONES), ...Object.keys(CONSTANTES), 'x'].sort((a, b) => b.length - a.length);
+    const COLORES = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#ca8a04', '#db2777'];
+    const VISTA = { x0: -10, x1: 10, y0: -6.25, y1: 6.25, lx: false, ly: false }; // 16:10, misma escala en los dos ejes
+    const MAX_CURVAS = 12, MAX_HIST = 30, MAX_MEMORIA = 30;
+
+    // Letras pegadas se parten en nombres conocidos, el más largo primero: "2pix" = 2·π·x.
+    function tokenizar(src) {
+      const s = src.toLowerCase().replace(/\*\*/g, '^').replace(/[·×]/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+      const toks = [];
+      let i = 0;
+      while (i < s.length) {
+        if (/\s/.test(s[i])) { i++; continue; }
+        const num = /^(\d+([.,]\d*)?|[.,]\d+)(e[+-]?\d+)?/.exec(s.slice(i));
+        if (num) { toks.push({ t: 'num', v: parseFloat(num[0].replace(',', '.')) }); i += num[0].length; continue; }
+        if ('+-*/^()!'.includes(s[i])) { toks.push({ t: s[i++] }); continue; }
+        const nombre = NOMBRES.find(n => s.startsWith(n, i));
+        if (!nombre) throw new Error(`No conozco "${/^[a-zπ]+/.exec(s.slice(i))?.[0] || s[i]}"`);
+        i += nombre.length;
+        toks.push(nombre === 'x' ? { t: 'x' } : nombre in CONSTANTES ? { t: 'num', v: CONSTANTES[nombre] } : { t: 'fn', v: nombre });
+      }
+      return toks;
+    }
+
+    // Descenso recursivo: suma > producto (con multiplicación implícita) > unario > potencia (derecha) > factorial > átomo.
+    function parsear(toks) {
+      let p = 0;
+      const es = (t) => toks[p]?.t === t;
+      const cerrar = () => { if (!es(')')) throw new Error('Falta cerrar un paréntesis'); p++; };
+      function suma() {
+        let n = producto();
+        while (es('+') || es('-')) { const op = toks[p++].t; n = { op, a: n, b: producto() }; }
+        return n;
+      }
+      function producto() {
+        let n = unario();
+        for (;;) {
+          if (es('*') || es('/')) { const op = toks[p++].t; n = { op, a: n, b: unario() }; }
+          else if (es('num') || es('x') || es('fn') || es('(')) n = { op: '*', a: n, b: potencia() };
+          else return n;
+        }
+      }
+      function unario() {
+        if (es('-')) { p++; return { op: 'neg', a: unario() }; }
+        if (es('+')) { p++; return unario(); }
+        return potencia();
+      }
+      function potencia() {
+        let base = atomo();
+        while (es('!')) { p++; base = { op: 'fn', f: '!', a: base }; }
+        if (es('^')) { p++; return { op: '^', a: base, b: unario() }; }
+        return base;
+      }
+      function atomo() {
+        const t = toks[p++];
+        if (!t) throw new Error('Falta algo al final');
+        if (t.t === 'num') return { op: 'num', v: t.v };
+        if (t.t === 'x') return { op: 'x' };
+        if (t.t === 'fn') {
+          if (!es('(')) throw new Error(`${t.v} necesita paréntesis: ${t.v}(x)`);
+          p++;
+          const a = suma();
+          cerrar();
+          return { op: 'fn', f: t.v, a };
+        }
+        if (t.t === '(') { const n = suma(); cerrar(); return n; }
+        throw new Error(t.t === ')' ? 'Sobra un paréntesis' : `Falta algo antes de "${t.t}"`);
+      }
+      const arbol = suma();
+      if (p < toks.length) throw new Error(toks[p].t === ')' ? 'Sobra un paréntesis' : 'Sobra algo al final');
+      return arbol;
+    }
+
+    // Árbol → función de x hecha de clausuras (sin eval: los links compartidos traen expresiones ajenas).
+    function aFuncion(n) {
+      if (n.op === 'num') { const v = n.v; return () => v; }
+      if (n.op === 'x') return (x) => x;
+      const a = aFuncion(n.a);
+      if (n.op === 'neg') return (x) => -a(x);
+      if (n.op === 'fn') { const f = n.f === '!' ? factorial : FUNCIONES[n.f]; return (x) => f(a(x)); }
+      const b = aFuncion(n.b), op = OPERADORES[n.op];
+      return (x) => op(a(x), b(x));
+    }
+
+    // Acepta "y = …" y "f(x) = …".
+    function compilar(texto) {
+      const limpio = String(texto ?? '').replace(/^\s*(y|[a-z]\s*\(\s*x\s*\))\s*=/i, '').trim();
+      if (!limpio) return { ok: false, error: 'Vacía' };
+      try { return { ok: true, f: aFuncion(parsear(tokenizar(limpio))) }; } catch (e) { return { ok: false, error: e.message }; }
+    }
+
+    // Paso de grilla "lindo" (1, 2 o 5 × 10^k) mayor o igual al bruto.
+    function pasoGrilla(bruto) {
+      const p = 10 ** Math.floor(Math.log10(bruto)), m = bruto / p;
+      return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+    }
+    const etiqueta = (v) => String(parseFloat(v.toPrecision(10)));
+
+    // Ejes logarítmicos: la pantalla es lineal en log10(valor).
+    const ida = (log) => (log ? Math.log10 : (v) => v);
+    const vuelta = (log) => (log ? (u) => 10 ** u : (u) => u);
+    function mapeo(v, w, h) {
+      const fx = ida(v.lx), fy = ida(v.ly), gx = vuelta(v.lx), gy = vuelta(v.ly);
+      const u0 = fx(v.x0), u1 = fx(v.x1), w0 = fy(v.y0), w1 = fy(v.y1);
+      return {
+        px: (x) => (fx(x) - u0) / (u1 - u0) * w, py: (y) => h - (fy(y) - w0) / (w1 - w0) * h,
+        x: (px) => gx(u0 + px / w * (u1 - u0)), y: (py) => gy(w1 - py / h * (w1 - w0)),
+      };
+    }
+
+    // Zoom (k, alrededor del píxel cx, cy) y arrastre (dx, dy en píxeles), lineales en pantalla en las dos escalas.
+    function moverVista(v, w, h, { k = 1, cx = w / 2, cy = h / 2, dx = 0, dy = 0 }) {
+      const m = mapeo(v, w, h);
+      return { ...v, x0: m.x(cx - cx * k - dx), x1: m.x(cx + (w - cx) * k - dx), y0: m.y(cy + (h - cy) * k - dy), y1: m.y(cy - cy * k - dy) };
+    }
+
+    // ponytail: topes de zoom fijos; con doubles más allá de esto la grilla pierde precisión.
+    function vistaValida(v) {
+      const eje = (a, b, log) => Number.isFinite(a) && Number.isFinite(b) && a < b
+        && (log ? a > 0 && b / a > 1 + 1e-9 && b / a < 1e300 : b - a > 1e-9 && b - a < 1e12);
+      return eje(v.x0, v.x1, v.lx) && eje(v.y0, v.y1, v.ly);
+    }
+
+    const SUPER = '⁻⁰¹²³⁴⁵⁶⁷⁸⁹';
+    const potencia10 = (k) => (k >= -3 && k <= 4 ? etiqueta(10 ** k) : '10' + String(k).replace(/[-0-9]/g, ch => SUPER['-0123456789'.indexOf(ch)]));
+
+    // Marcas de grilla para un eje de `largo` píxeles, una cada ~`espacio` píxeles. Lineal: 1-2-5; log: décadas (+ 2…9).
+    function marcas(lo, hi, log, largo, espacio) {
+      const d0 = log && Math.log10(lo), d1 = log && Math.log10(hi), lugar = largo / espacio;
+      if (!log || d1 - d0 < 0.5) {
+        const s = pasoGrilla((hi - lo) / lugar), res = [];
+        for (let k = Math.ceil(lo / s); k * s <= hi; k++) res.push({ valor: k * s, etiqueta: k || log ? etiqueta(k * s) : null });
+        return res;
+      }
+      const paso = Math.max(1, Math.ceil((d1 - d0) / lugar)), res = [];
+      for (let k = Math.ceil(d0 / paso) * paso; k <= d1; k += paso) res.push({ valor: 10 ** k, etiqueta: potencia10(k) });
+      if (paso === 1 && d1 - d0 < lugar / 2) {
+        for (let k = Math.floor(d0); k <= d1; k++) for (let m = 2; m <= 9; m++) {
+          const valor = m * 10 ** k;
+          if (valor >= lo && valor <= hi) res.push({ valor, menor: true, etiqueta: d1 - d0 < 1.5 && (m === 2 || m === 5) ? etiqueta(valor) : null });
+        }
+      }
+      return res;
+    }
+
+    // Geometría del gráfico en píxeles, sin dibujar: la usan el canvas y el SVG por igual.
+    function escena(v, curvas, w, h, col) {
+      const rects = [], lineas = [], textos = [];
+      const m = mapeo(v, w, h);
+      // Sin cero en un eje log, las etiquetas del otro eje van al borde.
+      const ejeX = Math.min(Math.max(m.py(0), 0), h), ejeY = Math.min(Math.max(m.px(0), 0), w);
+      for (const t of marcas(v.x0, v.x1, v.lx, w, 90)) {
+        const x = m.px(t.valor);
+        lineas.push({ pts: [[x, 0], [x, h]], color: col.grilla, ancho: t.menor ? 0.5 : 1 });
+        if (t.etiqueta) textos.push({ x: x + 3, y: Math.min(Math.max(ejeX + 14, 14), h - 4), t: t.etiqueta, color: col.texto });
+      }
+      for (const t of marcas(v.y0, v.y1, v.ly, h, 70)) {
+        const y = m.py(t.valor);
+        lineas.push({ pts: [[0, y], [w, y]], color: col.grilla, ancho: t.menor ? 0.5 : 1 });
+        if (t.etiqueta) textos.push({ x: Math.min(Math.max(ejeY + 4, 4), w - 50), y: y - 3, t: t.etiqueta, color: col.texto });
+      }
+      if (v.y0 <= 0 && v.y1 >= 0) lineas.push({ pts: [[0, ejeX], [w, ejeX]], color: col.ejes, ancho: 1.5 });
+      if (v.x0 <= 0 && v.x1 >= 0) lineas.push({ pts: [[ejeY, 0], [ejeY, h]], color: col.ejes, ancho: 1.5 });
+
+      const lim = (y) => Math.min(Math.max(y, -10 * h), 11 * h);
+      for (const c of curvas) {
+        let tramo = [], prev = null;
+        const cortar = () => { if (tramo.length > 1) lineas.push({ pts: tramo, color: c.color, ancho: 2.5 }); tramo = []; };
+        for (let i = 0; i <= w; i++) {
+          const y = c.f(m.x(i)), Y = m.py(y);
+          // En escala log, y ≤ 0 no tiene lugar: se corta como un valor indefinido.
+          if (!Number.isFinite(Y)) { cortar(); prev = null; continue; }
+          // Un salto grande cuyo punto medio no queda entre los extremos es una asíntota: no se une.
+          if (prev && Math.abs(Y - prev.Y) > h / 4) {
+            const ym = c.f(m.x(i - 0.5));
+            if (!Number.isFinite(ym) || ym < Math.min(y, prev.y) || ym > Math.max(y, prev.y)) cortar();
+          }
+          tramo.push([i, lim(Y)]);
+          prev = { y, Y };
+        }
+        cortar();
+      }
+
+      curvas.forEach((c, i) => {
+        const t = `y = ${c.expr}`;
+        rects.push({ x: 6, y: 6 + i * 20, w: t.length * 7.2 + 12, h: 19, color: col.fondo, alfa: 0.85 });
+        textos.push({ x: 12, y: 20 + i * 20, t, color: c.color, negrita: true });
+      });
+      return { rects, lineas, textos };
+    }
+
+    const escaparXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    function aSvg(esc, w, h, fondo) {
+      const r = (n) => Math.round(n * 10) / 10;
+      // Orden de capas: grilla y curvas, etiquetas de ejes, fondo de la leyenda, leyenda.
+      const texto = (t) => `<text x="${r(t.x)}" y="${r(t.y)}" fill="${escaparXml(t.color)}"${t.negrita ? ' font-weight="bold" font-family="monospace"' : ''}>${escaparXml(t.t)}</text>`;
+      return [
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="system-ui, sans-serif" font-size="12">`,
+        `<rect width="${w}" height="${h}" fill="${escaparXml(fondo)}"/>`,
+        ...esc.lineas.map(l => `<polyline fill="none" stroke="${escaparXml(l.color)}" stroke-width="${l.ancho}" stroke-linejoin="round" points="${l.pts.map(([x, y]) => `${r(x)},${r(y)}`).join(' ')}"/>`),
+        ...esc.textos.filter(t => !t.negrita).map(texto),
+        ...esc.rects.map(b => `<rect x="${r(b.x)}" y="${r(b.y)}" width="${r(b.w)}" height="${r(b.h)}" rx="3" fill="${escaparXml(b.color)}" fill-opacity="${b.alfa}"/>`),
+        ...esc.textos.filter(t => t.negrita).map(texto),
+        '</svg>',
+      ].join('\n');
+    }
+
+    // Rango de y que muestra las funciones: percentiles 2–98 para que una asíntota no aplaste todo.
+    // En escala log se trabaja con log10(y) y se ignoran los y ≤ 0.
+    function ajustarY(fs, v, n = 400) {
+      const m = mapeo(v, n, 1), fy = ida(v.ly), ys = [];
+      for (const f of fs) for (let i = 0; i <= n; i++) { const y = fy(f(m.x(i))); if (Number.isFinite(y)) ys.push(y); }
+      if (!ys.length) return null;
+      ys.sort((a, b) => a - b);
+      let lo = ys[Math.floor(ys.length * 0.02)], hi = ys[Math.ceil(ys.length * 0.98) - 1];
+      if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+      const pad = (hi - lo) * 0.1, g = vuelta(v.ly);
+      return [g(lo - pad), g(hi + pad)];
+    }
+
+    // Recientes sin repetir, el último primero.
+    function recordar(lista, expr, max = MAX_HIST) {
+      const e = String(expr).trim();
+      return e ? [e, ...lista.filter(x => x !== e)].slice(0, max) : lista;
+    }
+
+    // Un eje log con rango ≤ 0 pasa a un rango positivo; un rango inválido vuelve al inicial (conservando las escalas).
+    function normalizarVista(v) {
+      const n = ['x0', 'x1', 'y0', 'y1'].map(k => Number(v?.[k]));
+      const lx = v?.lx === true, ly = v?.ly === true;
+      const r = n.every(Number.isFinite) && n[0] < n[1] && n[2] < n[3] ? { x0: n[0], x1: n[1], y0: n[2], y1: n[3] } : { ...VISTA };
+      if (lx && r.x0 <= 0) Object.assign(r, { x0: 0.1, x1: Math.max(r.x1, 100) });
+      if (ly && r.y0 <= 0) Object.assign(r, { y0: 0.1, y1: Math.max(r.y1, 1000) });
+      return { ...r, lx, ly };
+    }
+    function normalizarCurvas(lista) {
+      return (Array.isArray(lista) ? lista : []).filter(c => c && typeof c.expr === 'string').slice(0, MAX_CURVAS).map((c, i) => ({
+        expr: c.expr.slice(0, 200),
+        color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : COLORES[i % COLORES.length],
+        visible: c.visible !== false,
+      }));
+    }
+    function normalizar(raw) {
+      const curvas = normalizarCurvas(raw?.curvas);
+      return {
+        curvas: curvas.length ? curvas : [{ expr: 'sin(x)', color: COLORES[0], visible: true }],
+        vista: normalizarVista(raw?.vista),
+        historial: (Array.isArray(raw?.historial) ? raw.historial : []).filter(h => typeof h === 'string' && h.trim()).slice(0, MAX_HIST),
+        memoria: (Array.isArray(raw?.memoria) ? raw.memoria : []).filter(m => m && typeof m.nombre === 'string').slice(0, MAX_MEMORIA)
+          .map(m => ({ nombre: m.nombre.slice(0, 40), f: String(m.f || ''), curvas: normalizarCurvas(m.curvas), vista: normalizarVista(m.vista) })),
+      };
+    }
+
+    // Link compartido: { c: [[expr, color], …], v: [x0, x1, y0, y1, logX, logY] }.
+    const aCompartido = (curvas, v) => ({ c: curvas.map(c => [c.expr, c.color]), v: [v.x0, v.x1, v.y0, v.y1, v.lx ? 1 : 0, v.ly ? 1 : 0] });
+    function desdeCompartido(g) {
+      return {
+        curvas: (Array.isArray(g?.c) ? g.c : []).map(c => ({ expr: c?.[0], color: c?.[1] })),
+        vista: Array.isArray(g?.v) ? { x0: g.v[0], x1: g.v[1], y0: g.v[2], y1: g.v[3], lx: g.v[4] === 1, ly: g.v[5] === 1 } : null,
+      };
+    }
+    // __PURE_END__
+
+    const STORAGE_KEY = 'graficador';
+    const W_EXPORT = 800, H_EXPORT = 500;
+    let lienzo = null, dibujoPendiente = 0, noticeTimer, resetTimer, idSiguiente = 1;
+    const punteros = new Map(), entradas = {}; // DOM fuera de data(): Vue envolvería los elementos en un Proxy
+    let arrastre = 0, hoverX = null;
+
+    const conId = (c) => ({ ...c, id: idSiguiente++ });
+    const leerGuardado = () => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch { return null; } };
+    const parametro = new URLSearchParams(location.search).get('g');
+    let vieneDeUrl = parametro !== null;
+
+    function colores() {
+      const css = getComputedStyle(document.documentElement), v = (k) => css.getPropertyValue(k).trim();
+      return { fondo: v('--bs-body-bg'), grilla: v('--bs-border-color'), ejes: v('--bs-body-color'), texto: v('--bs-secondary-color') };
+    }
+
+    function pintar(g, esc, w, h, fondo) {
+      g.fillStyle = fondo;
+      g.fillRect(0, 0, w, h);
+      g.lineJoin = 'round';
+      for (const l of esc.lineas) {
+        g.strokeStyle = l.color;
+        g.lineWidth = l.ancho;
+        g.beginPath();
+        l.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+        g.stroke();
+      }
+      const escribir = (t) => {
+        g.font = t.negrita ? 'bold 12px monospace' : '12px system-ui, sans-serif';
+        g.fillStyle = t.color;
+        g.fillText(t.t, t.x, t.y);
+      };
+      // Mismo orden de capas que el SVG: la leyenda tapa las etiquetas de los ejes.
+      esc.textos.filter(t => !t.negrita).forEach(escribir);
+      for (const b of esc.rects) { g.globalAlpha = b.alfa; g.fillStyle = b.color; g.fillRect(b.x, b.y, b.w, b.h); }
+      g.globalAlpha = 1;
+      esc.textos.filter(t => t.negrita).forEach(escribir);
+    }
+
+    Vue.createApp({
+      data() {
+        const base = normalizar(leerGuardado());
+        if (vieneDeUrl) {
+          try {
+            const g = desdeCompartido(JSON.parse(parametro));
+            const compartido = normalizar({ curvas: g.curvas, vista: g.vista });
+            base.curvas = compartido.curvas;
+            base.vista = compartido.vista;
+          } catch { /* link roto: queda lo guardado */ }
+        }
+        return {
+          curvas: base.curvas.map(conId), vista: base.vista, historial: base.historial, memoria: base.memoria,
+          nombreMemoria: '', lectura: null, notice: '', resetArmed: false, MAX_CURVAS,
+        };
+      },
+      computed: {
+        compiladas() { return this.curvas.map(c => compilar(c.expr)); },
+        validas() { return this.curvas.map((c, i) => ({ ...c, f: this.compiladas[i].f })).filter((c, i) => c.visible && this.compiladas[i].ok); },
+      },
+      watch: {
+        curvas: { deep: true, handler() { this.guardar(); this.dibujar(); } },
+        vista: { deep: true, handler() { this.guardar(); this.dibujar(); } },
+        historial() { this.guardar(); },
+        memoria: { deep: true, handler() { this.guardar(); } },
+      },
+      mounted() {
+        lienzo = document.getElementById('lienzo');
+        lienzo.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          this.zoom(Math.exp(e.deltaY * 0.0015), this.enPx(e));
+        }, { passive: false });
+        new ResizeObserver(() => this.dibujar()).observe(lienzo);
+        window.addEventListener('temacambiado', () => this.dibujar());
+      },
+      methods: {
+        fijarEntrada(id, el) { if (el) entradas[id] = el; },
+        redondear(v) { return parseFloat(v.toPrecision(6)); },
+        guardar() {
+          // Un link compartido no pisa las funciones guardadas; memoria e histórico sí se guardan.
+          const previo = vieneDeUrl ? normalizar(leerGuardado()) : null;
+          const datos = {
+            curvas: previo ? previo.curvas : this.curvas.map(({ expr, color, visible }) => ({ expr, color, visible })),
+            vista: previo ? previo.vista : this.vista,
+            historial: this.historial, memoria: this.memoria,
+          };
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(datos)); } catch { /* modo privado */ }
+        },
+        aviso(msg) { this.notice = msg; clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { this.notice = ''; }, 2500); },
+
+        // --- Funciones ---
+        agregar(expr = '') {
+          if (this.curvas.length >= MAX_CURVAS) return this.aviso(`Hasta ${MAX_CURVAS} funciones.`);
+          const usados = new Set(this.curvas.map(c => c.color));
+          const color = COLORES.find(c => !usados.has(c)) || COLORES[this.curvas.length % COLORES.length];
+          const c = conId({ expr, color, visible: true });
+          this.curvas.push(c);
+          if (!expr) this.$nextTick(() => entradas[c.id]?.focus());
+        },
+        quitar(i) {
+          delete entradas[this.curvas[i].id];
+          this.curvas.splice(i, 1);
+        },
+        recordarExpr(expr) {
+          if (compilar(expr).ok) this.historial = recordar(this.historial, expr);
+        },
+
+        // --- Vista ---
+        enPx(e) {
+          const r = lienzo.getBoundingClientRect();
+          return { cx: e.clientX - r.left, cy: e.clientY - r.top };
+        },
+        mapa() { const r = lienzo.getBoundingClientRect(); return mapeo(this.vista, r.width, r.height); },
+        desplazar(op) {
+          const r = lienzo.getBoundingClientRect(), n = moverVista(this.vista, r.width, r.height, op);
+          if (vistaValida(n)) Object.assign(this.vista, n);
+        },
+        zoom(k, punto) { this.desplazar({ k, ...punto }); },
+        escalaLog(eje, activa) {
+          const n = { ...this.vista, ['l' + eje]: activa };
+          // Al pasar y a log, encuadra lo positivo de las funciones en vez de un rango fijo.
+          if (activa && eje === 'y' && n.y0 <= 0) {
+            const r = ajustarY(this.validas.map(c => c.f), { ...n, y0: 1, y1: 10 });
+            if (r) Object.assign(n, { y0: r[0], y1: r[1] });
+          }
+          Object.assign(this.vista, normalizarVista(n));
+        },
+        vistaInicial() { Object.assign(this.vista, VISTA); },
+        unoAUno() {
+          const v = this.vista, r = lienzo.getBoundingClientRect(), medio = (v.y0 + v.y1) / 2;
+          const alto = (v.x1 - v.x0) * r.height / r.width;
+          Object.assign(this.vista, { y0: medio - alto / 2, y1: medio + alto / 2 });
+        },
+        ajustar() {
+          const r = ajustarY(this.validas.map(c => c.f), this.vista);
+          if (r) Object.assign(this.vista, { y0: r[0], y1: r[1] });
+          else this.aviso('No hay valores para ajustar en este rango.');
+        },
+        fijarRango(k, input) {
+          const n = { ...this.vista, [k]: input.value.trim() === '' ? NaN : Number(input.value) };
+          if (!vistaValida(n)) {
+            this.aviso(this.vista['l' + k[0]] && n[k] <= 0 ? 'En escala logarítmica el rango tiene que ser positivo.' : 'El mínimo tiene que ser menor que el máximo.');
+            input.value = this.redondear(this.vista[k]);
+            return;
+          }
+          Object.assign(this.vista, n);
+        },
+
+        // --- Puntero: arrastrar, pellizcar y leer ---
+        bajar(e) {
+          lienzo.setPointerCapture(e.pointerId);
+          punteros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          arrastre = 0;
+        },
+        mover(e) {
+          const prev = punteros.get(e.pointerId);
+          if (!prev) { if (e.pointerType === 'mouse') this.leer(e); return; }
+          if (punteros.size === 1) {
+            this.desplazar({ dx: e.clientX - prev.x, dy: e.clientY - prev.y });
+          } else if (punteros.size === 2) {
+            const otro = [...punteros].find(([id]) => id !== e.pointerId)[1];
+            const d0 = Math.hypot(prev.x - otro.x, prev.y - otro.y), d1 = Math.hypot(e.clientX - otro.x, e.clientY - otro.y);
+            if (d0 > 0 && d1 > 0) this.zoom(d0 / d1, this.enPx({ clientX: (e.clientX + otro.x) / 2, clientY: (e.clientY + otro.y) / 2 }));
+          }
+          arrastre += Math.abs(e.clientX - prev.x) + Math.abs(e.clientY - prev.y);
+          punteros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (e.pointerType === 'mouse') this.leer(e);
+        },
+        subir(e) {
+          punteros.delete(e.pointerId);
+          if (arrastre < 5) this.leer(e); // un toque sin arrastrar lee el valor
+        },
+        salir(e) {
+          if (e.pointerType === 'mouse' && !punteros.size) { hoverX = null; this.lectura = null; this.dibujar(); }
+        },
+        leer(e) {
+          hoverX = this.mapa().x(this.enPx(e).cx);
+          const fmt = (y) => (y !== 0 && (Math.abs(y) >= 1e6 || Math.abs(y) < 1e-4) ? y.toExponential(3) : String(parseFloat(y.toPrecision(6))));
+          this.lectura = {
+            x: fmt(hoverX),
+            ys: this.validas.map(c => { const y = c.f(hoverX); return { id: c.id, color: c.color, expr: c.expr, y: Number.isFinite(y) ? fmt(y) : '—' }; }),
+          };
+          this.dibujar();
+        },
+
+        // --- Dibujo ---
+        dibujar() {
+          if (dibujoPendiente || !lienzo) return;
+          dibujoPendiente = requestAnimationFrame(() => {
+            dibujoPendiente = 0;
+            const r = window.devicePixelRatio || 1, w = lienzo.clientWidth, h = lienzo.clientHeight;
+            if (!w) return;
+            if (lienzo.width !== Math.round(w * r)) { lienzo.width = Math.round(w * r); lienzo.height = Math.round(h * r); }
+            const g = lienzo.getContext('2d'), col = colores(), v = this.vista;
+            g.setTransform(r, 0, 0, r, 0, 0);
+            pintar(g, escena(v, this.validas, w, h, col), w, h, col.fondo);
+            if (hoverX === null) return;
+            const m = mapeo(v, w, h), px = m.px(hoverX);
+            g.strokeStyle = col.texto;
+            g.setLineDash([4, 4]);
+            g.lineWidth = 1;
+            g.beginPath(); g.moveTo(px, 0); g.lineTo(px, h); g.stroke();
+            g.setLineDash([]);
+            for (const c of this.validas) {
+              const Y = m.py(c.f(hoverX));
+              if (!Number.isFinite(Y)) continue;
+              g.fillStyle = c.color;
+              g.beginPath(); g.arc(px, Y, 4.5, 0, 2 * Math.PI); g.fill();
+            }
+          });
+        },
+        exportarCanvas() {
+          const c = document.createElement('canvas'), g = c.getContext('2d'), col = colores();
+          c.width = W_EXPORT * 2; c.height = H_EXPORT * 2;
+          g.scale(2, 2);
+          pintar(g, escena(this.vista, this.validas, W_EXPORT, H_EXPORT, col), W_EXPORT, H_EXPORT, col.fondo);
+          return c;
+        },
+        descargar(tipo) {
+          const bajar = (blob) => {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `grafico.${tipo}`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+          };
+          if (tipo === 'svg') {
+            const col = colores();
+            bajar(new Blob([aSvg(escena(this.vista, this.validas, W_EXPORT, H_EXPORT, col), W_EXPORT, H_EXPORT, col.fondo)], { type: 'image/svg+xml' }));
+          } else this.exportarCanvas().toBlob(bajar, 'image/png');
+        },
+        async copiarImagen() {
+          try {
+            // Safari pide la promesa dentro del ClipboardItem, sin esperar antes.
+            const blob = new Promise(res => this.exportarCanvas().toBlob(res, 'image/png'));
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            this.aviso('Imagen copiada');
+          } catch { this.aviso('Este navegador no deja copiar imágenes: usá ⬇️ PNG.'); }
+        },
+
+        // --- Memoria, compartir y reiniciar ---
+        memorizar() {
+          const curvas = this.curvas.filter((c, i) => this.compiladas[i].ok).map(({ expr, color, visible }) => ({ expr, color, visible }));
+          const nombre = this.nombreMemoria || curvas.map(c => c.expr).join(', ').slice(0, 40);
+          this.memoria = [{ nombre, f: new Date().toISOString(), curvas, vista: { ...this.vista } }, ...this.memoria].slice(0, MAX_MEMORIA);
+          this.nombreMemoria = '';
+          this.aviso('Guardado en memoria');
+        },
+        abrir(m) {
+          this.curvas = m.curvas.map(c => conId({ ...c }));
+          this.vista = { ...m.vista };
+          this.aviso(`Abierto: ${m.nombre}`);
+        },
+        async compartir() {
+          const g = aCompartido(this.curvas.filter((c, i) => this.compiladas[i].ok), this.vista);
+          const url = `${location.origin}${location.pathname}?g=${encodeURIComponent(JSON.stringify(g))}`;
+          try { await navigator.clipboard.writeText(url); this.aviso('Link copiado'); } catch { this.aviso('No se pudo copiar el link'); }
+        },
+        reset() {
+          if (!this.resetArmed) {
+            this.resetArmed = true;
+            clearTimeout(resetTimer);
+            resetTimer = setTimeout(() => { this.resetArmed = false; }, 5000);
+            return;
+          }
+          clearTimeout(resetTimer);
+          this.resetArmed = false;
+          try { localStorage.removeItem(STORAGE_KEY); } catch { /* modo privado */ }
+          history.replaceState(null, '', location.pathname);
+          vieneDeUrl = false;
+          const d = normalizar(null);
+          this.curvas = d.curvas.map(conId);
+          this.vista = d.vista;
+          this.historial = [];
+          this.memoria = [];
+          this.aviso('Todo reiniciado.');
+        },
+      },
+    }).mount('#app');
+
+    (() => {
+      const root = document.documentElement, btn = document.getElementById('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; window.dispatchEvent(new Event('temacambiado')); };
+      apply(root.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -783,6 +783,141 @@ const CASOS = {
     ],
   },
 
+  graficador: {
+    exportar: ['compilar', 'pasoGrilla', 'escena', 'aSvg', 'ajustarY', 'recordar', 'normalizar', 'aCompartido', 'desdeCompartido', 'VISTA', 'mapeo', 'moverVista', 'vistaValida', 'marcas'],
+    pruebas: (t) => {
+      const val = (e, x) => t.compilar(e).f(x);
+      const cerca = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+      const col = { fondo: '#fff', grilla: '#ccc', ejes: '#000', texto: '#666' };
+      return [
+        ['compilar: precedencia, potencia a derecha y unario', () => {
+          assert.equal(val('1 + 2*3', 0), 7);
+          assert.equal(val('2^3^2', 0), 512);
+          assert.equal(val('-x^2', 3), -9);
+          assert.equal(val('2^-1', 0), 0.5);
+          assert.equal(val('(1+2)*3', 0), 9);
+          assert.equal(val('x**2', 4), 16);
+        }],
+        ['compilar: multiplicación implícita, constantes y funciones', () => {
+          assert.equal(val('2x', 3), 6);
+          assert.equal(val('(x+1)(x-1)', 3), 8);
+          cerca(val('2pix', 1), 2 * Math.PI);
+          cerca(val('sen(x) + cos(0)', Math.PI / 2), 2);
+          cerca(val('e^x', 1), Math.E);
+          cerca(val('exp(1)', 0), Math.E);
+          assert.equal(val('log(100) + ln(1) + log2(8)', 0), 5);
+          assert.equal(val('y = 2,5x', 2), 5);
+          assert.equal(val('f(x) = x', 7), 7);
+          assert.equal(val('1e3', 0), 1000);
+          assert.ok(Number.isNaN(val('sqrt(x)', -1)));
+        }],
+        ['compilar: factorial con gamma', () => {
+          assert.equal(val('x!', 5), 120);
+          assert.equal(val('0!', 0), 1);
+          assert.equal(val('3!^2', 0), 36);
+          assert.equal(val('2x!', 3), 12);
+          assert.equal(val('-x!', 3), -6);
+          assert.equal(val('3!!', 0), 720);
+          cerca(val('x!', 0.5), Math.sqrt(Math.PI) / 2);
+          cerca(val('x!', -0.5), Math.sqrt(Math.PI));
+          cerca(val('gamma(x)', 5), 24);
+          assert.ok(Number.isNaN(val('x!', -1)));
+          assert.equal(val('x!', 200), Infinity);
+          const v = { x0: -4.7, x1: 4, y0: -5, y1: 5 };
+          const tramos = t.escena(v, [{ expr: 'x!', color: '#f00', f: t.compilar('x!').f }], 600, 400, col).lineas.filter(l => l.color === '#f00').length;
+          assert.equal(tramos, 5); // polos en −1, −2, −3 y −4
+        }],
+        ['compilar: errores legibles', () => {
+          assert.match(t.compilar('sin x').error, /paréntesis/);
+          assert.match(t.compilar('(x+1').error, /cerrar/);
+          assert.match(t.compilar('x+1)').error, /Sobra/);
+          assert.match(t.compilar('foo(x)').error, /No conozco "foo"/);
+          assert.match(t.compilar('x+').error, /Falta/);
+          assert.equal(t.compilar('  ').ok, false);
+        }],
+        ['pasoGrilla: 1, 2 o 5 por potencia de 10', () => {
+          assert.equal(t.pasoGrilla(0.7), 1);
+          assert.equal(t.pasoGrilla(1.5), 2);
+          assert.equal(t.pasoGrilla(3), 5);
+          assert.equal(t.pasoGrilla(7), 10);
+          cerca(t.pasoGrilla(0.003), 0.005);
+        }],
+        ['escena: corta asíntotas pero no extremos', () => {
+          const v = { x0: -5, x1: 5, y0: -5, y1: 5 };
+          const curva = (expr) => ({ expr, color: '#f00', f: t.compilar(expr).f });
+          const tramos = (expr) => t.escena(v, [curva(expr)], 400, 400, col).lineas.filter(l => l.color === '#f00').length;
+          assert.equal(tramos('x^2'), 1);
+          assert.equal(tramos('sin(3x)*4'), 1);
+          assert.equal(tramos('1/x'), 2);
+          assert.equal(tramos('tan(x)'), 5); // asíntotas en ±π/2 y ±3π/2
+          assert.equal(tramos('sqrt(x)'), 1);
+          const e = t.escena(v, [curva('x')], 400, 400, col);
+          assert.ok(e.textos.some(x => x.t === 'y = x'));
+        }],
+        ['aSvg: escapa texto y arma polilíneas', () => {
+          const svg = t.aSvg(t.escena(t.VISTA, [{ expr: 'x<1&', color: '#f00', f: (x) => x }], 200, 125, col), 200, 125, '#fff');
+          assert.match(svg, /^<svg/);
+          assert.ok(svg.includes('y = x&lt;1&amp;'));
+          assert.ok(svg.includes('<polyline'));
+        }],
+        ['ajustarY: encuadra e ignora asíntotas', () => {
+          const [lo, hi] = t.ajustarY([(x) => x * x], { x0: -2, x1: 2 });
+          assert.ok(lo < 0 && lo > -1 && hi > 4 && hi < 5);
+          const [a, b] = t.ajustarY([(x) => 3], { x0: 0, x1: 1 });
+          assert.ok(a < 3 && b > 3);
+          assert.equal(t.ajustarY([() => NaN], { x0: 0, x1: 1 }), null);
+          const [la, lb] = t.ajustarY([(x) => 10 ** x], { x0: 0, x1: 6, ly: true });
+          assert.ok(la > 0 && la < 2 && lb > 5e5 && lb < 1e7);
+        }],
+        ['recordar, normalizar y link compartido', () => {
+          assert.deepEqual(plano(t.recordar(['a', 'b'], 'b')), ['b', 'a']);
+          assert.deepEqual(plano(t.recordar(['a'], '  ')), ['a']);
+          const d = t.normalizar(null);
+          assert.equal(d.curvas.length, 1);
+          assert.deepEqual(plano(d.vista), plano(t.VISTA));
+          const n = t.normalizar({ curvas: [{ expr: 'x', color: 'rojo' }, null], vista: { x0: 5, x1: 1, y0: 0, y1: 1 } });
+          assert.match(n.curvas[0].color, /^#[0-9a-f]{6}$/);
+          assert.equal(n.vista.x0, -10);
+          const g = t.desdeCompartido(JSON.parse(JSON.stringify(t.aCompartido([{ expr: 'x^2', color: '#123456' }], { x0: -1, x1: 1, y0: -2, y1: 2 }))));
+          const r = t.normalizar(g);
+          assert.equal(r.curvas[0].expr, 'x^2');
+          assert.equal(r.curvas[0].color, '#123456');
+          assert.equal(r.vista.y1, 2);
+          const l = t.normalizar(t.desdeCompartido({ c: [['x', '#123456']], v: [1, 100, 0.1, 1000, 1, 0] }));
+          assert.equal(l.vista.lx, true);
+          assert.equal(l.vista.ly, false);
+        }],
+        ['escalas log: mapeo, zoom, validez y marcas', () => {
+          const v = { x0: 1, x1: 1000, y0: 1, y1: 100, lx: true, ly: true };
+          const m = t.mapeo(v, 300, 200);
+          cerca(m.px(10), 100);
+          cerca(m.py(10), 100);
+          cerca(m.x(200), 100);
+          cerca(m.y(0), 100);
+          const z = t.moverVista(v, 300, 200, { k: 0.5 }); // zoom ×2 al centro: x en [10^0.75, 10^2.25]
+          cerca(Math.log10(z.x0), 0.75);
+          cerca(Math.log10(z.x1), 2.25);
+          const p = t.moverVista(v, 300, 200, { dx: 100 }); // una década a la derecha
+          cerca(p.x0, 0.1);
+          assert.equal(t.vistaValida(v), true);
+          assert.equal(t.vistaValida({ ...v, x0: -1 }), false);
+          assert.equal(t.vistaValida({ ...v, lx: false, x0: -1 }), true);
+          assert.deepEqual(plano(t.normalizar({ vista: { ...v, y0: -5 } }).vista).y0, 0.1);
+          const ms = t.marcas(1, 1e6, true, 600, 90).filter(x => !x.menor);
+          assert.deepEqual(plano(ms.map(x => x.etiqueta)), ['1', '10', '100', '1000', '10000', '10⁵', '10⁶']);
+          assert.ok(t.marcas(1e-12, 1e12, true, 300, 90).length < 10); // muchas décadas: salta de a varias
+          assert.ok(t.marcas(2, 3, true, 300, 90).length > 2); // menos de media década: grilla lineal
+        }],
+        ['escena: en log y se cortan los y ≤ 0', () => {
+          const v = { x0: -5, x1: 5, y0: 0.01, y1: 100, ly: true };
+          const tramos = t.escena(v, [{ expr: 'x', color: '#f00', f: (x) => x }], 400, 300, col).lineas.filter(l => l.color === '#f00');
+          assert.equal(tramos.length, 1);
+          assert.ok(tramos[0].pts[0][0] >= 200);
+        }],
+      ];
+    },
+  },
+
   eco: {
     exportar: ['PADS', 'intervalo', 'registrar', 'resumen', 'normalizar'],
     pruebas: (t) => [

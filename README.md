@@ -56,6 +56,7 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`lector-qr`](./lector-qr) | Escaneá QR y códigos de barras con cámara o imagen, con historial local. |
 | [`conversor`](./conversor) | Conversor mínimo de unidades, con dos casillas mutuas e historial manual. |
 | [`calculadora`](./calculadora) | 🧮 Calculadora de texto con log2, potencias y LaTeX, con puente a EqTeX. |
+| [`graficador`](./graficador) | 📈 Graficador: varias funciones y = f(x) en el mismo gráfico, con zoom, lectura de valores, memoria, histórico y export PNG/SVG. |
 | [`tabletop`](./tabletop) | Convertí tablas entre Markdown, CSV, HTML, ASCII y LaTeX, con grilla editable. |
 | [`algolab`](./algolab) | Mesa virtual para enseñar algoritmos con cartas, fichas y fibrones. |
 | [`swatchbook`](./swatchbook) | Biblioteca de paletas: explorá, compará y reutilizá, con ida y vuelta a Chromatic. |

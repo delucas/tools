@@ -85,12 +85,13 @@
             <input id="import-file" type="file" accept=".json,application/json" hidden @change="importBoard">
           </div>
         </div>
-        <div class="d-flex flex-wrap gap-1 align-items-center small text-body-secondary mt-2">
-          🎨 Con el mouse sobre una tarjeta, apretá:
-          <span v-for="(c, n) in colores" :key="n" class="badge text-dark" :style="{ backgroundColor: c.hex }">{{ n }} {{ c.nombre }}</span>
-          <span class="badge text-bg-secondary">0 sin color</span>
-        </div>
       </details>
+
+      <div v-if="columns.some(c => c.cards.length)" class="ayuda-colores d-none d-md-flex flex-wrap gap-1 align-items-center small text-body-secondary mb-2">
+        🎨 Con el mouse sobre una tarjeta, apretá:
+        <span v-for="(c, n) in colores" :key="n" class="badge text-dark" :style="{ backgroundColor: c.hex }" :title="c.nombre">{{ n }}<span class="visually-hidden"> {{ c.nombre }}</span></span>
+        <span class="badge text-bg-secondary">0 sin color</span>
+      </div>
 
       <section class="board mb-3" id="board-cols">
         <p v-if="!columns.length" class="text-body-secondary">Tablero vacío: agregá una columna o cargá una plantilla.</p>

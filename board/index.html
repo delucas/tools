@@ -56,7 +56,7 @@
           <p class="text-body-secondary mb-0">Mini Trello minimalista: columnas y tarjetas arrastrables.</p>
         </div>
         <div class="d-flex flex-wrap gap-2">
-          <button class="btn btn-outline-secondary btn-sm" type="button" @click="reset" :class="resetArmed ? 'btn-danger' : 'btn-outline-secondary'">{{ resetArmed ? '¿Seguro? Tocá de nuevo' : '🗑️ Reiniciar' }}</button>
+          <button class="btn btn-sm" type="button" @click="reset" :class="resetArmed ? 'btn-danger' : 'btn-outline-secondary'">{{ resetArmed ? '¿Seguro? Tocá de nuevo' : '🗑️ Reiniciar' }}</button>
           <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
         </div>
       </div>
@@ -74,7 +74,7 @@
               </select>
             </div>
             <div>
-              <button class="btn btn-outline-secondary btn-sm text-nowrap" type="button" @click="loadPreset" :class="loadArmed ? 'btn-danger' : 'btn-outline-secondary'">{{ loadArmed ? '¿Reemplazar? Tocá de nuevo' : 'Cargar' }}</button>
+              <button class="btn btn-sm text-nowrap" type="button" @click="loadPreset" :class="loadArmed ? 'btn-danger' : 'btn-outline-secondary'">{{ loadArmed ? '¿Reemplazar? Tocá de nuevo' : 'Cargar' }}</button>
               <div class="form-text">Reemplaza todo el tablero.</div>
             </div>
           </div>
@@ -84,6 +84,11 @@
             <button class="btn btn-outline-secondary btn-sm" type="button" @click="openImport">📥 Importar</button>
             <input id="import-file" type="file" accept=".json,application/json" hidden @change="importBoard">
           </div>
+        </div>
+        <div class="d-flex flex-wrap gap-1 align-items-center small text-body-secondary mt-2">
+          🎨 Con el mouse sobre una tarjeta, apretá:
+          <span v-for="(c, n) in colores" :key="n" class="badge text-dark" :style="{ backgroundColor: c.hex }">{{ n }} {{ c.nombre }}</span>
+          <span class="badge text-bg-secondary">0 sin color</span>
         </div>
       </details>
 
@@ -95,18 +100,16 @@
             <strong v-if="editingColId !== col.id" class="col-title flex-grow-1" @click="editCol(col)" :title="'Renombrar ' + col.title">{{ col.title }}</strong>
             <input v-else class="form-control form-control-sm" type="text" v-model="draftTitle" @keydown.enter="saveCol(col)" @blur="saveCol(col)" maxlength="60" :data-rename="col.id">
             <span class="badge text-bg-secondary fw-normal">{{ col.cards.length }}</span>
-            <button class="btn btn-outline-secondary btn-sm py-0 px-1" type="button" @click="clearColumn(col)" :class="clearArmed === col.id ? 'btn-danger' : 'btn-outline-secondary'" :title="clearArmed === col.id ? 'Tocá de nuevo para vaciar' : 'Vaciar columna'">🧹</button>
-            <button class="btn btn-outline-danger btn-sm py-0 px-1" type="button" @click="delCol(col)" :class="delColArmed === col.id ? 'btn-danger' : 'btn-outline-danger'" :title="delColArmed === col.id ? 'Tocá de nuevo para borrar' : 'Borrar columna'">{{ delColArmed === col.id ? '¿Sí?' : '×' }}</button>
+            <button class="btn btn-sm py-0 px-1" type="button" @click="clearColumn(col)" :class="clearArmed === col.id ? 'btn-danger' : 'btn-outline-secondary'" :title="clearArmed === col.id ? 'Tocá de nuevo para vaciar' : 'Vaciar columna'">{{ clearArmed === col.id ? '¿Vaciar?' : '🧹' }}</button>
+            <button class="btn btn-sm py-0 px-1" type="button" @click="delCol(col)" :class="delColArmed === col.id ? 'btn-danger' : 'btn-outline-danger'" :title="delColArmed === col.id ? 'Tocá de nuevo para borrar' : 'Borrar columna'">{{ delColArmed === col.id ? '¿Borrar?' : '×' }}</button>
           </div>
           <div class="card-body p-2">
             <div class="card-list d-flex flex-column gap-2" :data-col-id="col.id">
-              <div v-for="k in col.cards" :key="k.id" class="card" :data-id="k.id">
+              <div v-for="k in col.cards" :key="k.id" class="card" :data-id="k.id" :data-bs-theme="colores[k.color] ? 'light' : null" :style="{ backgroundColor: colores[k.color]?.hex }">
                 <div class="card-body p-2 d-flex align-items-start gap-1">
                   <span class="drag-handle text-body-secondary" title="Arrastrar tarjeta">⠿</span>
-                  <span class="card-title flex-grow-1" @click="openCard(col, k)" @dblclick="openCard(col, k)" :title="k.desc || k.title">{{ k.title }}</span>
+                  <span class="card-title flex-grow-1" role="button" tabindex="0" @click="openCard(col, k)" @keydown.enter.prevent="openCard(col, k)" :title="k.desc || k.title">{{ k.title }}</span>
                   <span v-if="k.desc && k.desc.trim()" class="text-body-secondary" title="Tiene explicación">📝</span>
-                  <button class="btn btn-outline-secondary btn-sm py-0 px-1" type="button" @click="openCard(col, k)" title="Abrir tarjeta">✏️</button>
-                  <button class="btn btn-sm py-0 px-1" type="button" @click="delCard(col, k)" :class="delCardArmed === k.id ? 'btn-danger' : 'btn-outline-danger'" :title="delCardArmed === k.id ? 'Tocá de nuevo para borrar' : 'Borrar tarjeta'">{{ delCardArmed === k.id ? '¿Sí?' : '×' }}</button>
                 </div>
               </div>
               <p v-if="!col.cards.length" class="text-body-secondary small px-1 py-2 mb-0">Sin tarjetas.</p>
@@ -144,7 +147,8 @@
             <textarea id="card-desc" class="form-control" rows="5" v-model="editing.desc" @keydown.ctrl.enter="saveCard" placeholder="Texto plano…"></textarea>
             <div class="form-text">Enter guarda el título · Ctrl+Enter guarda todo.</div>
           </div>
-          <div class="card-footer d-flex justify-content-end gap-2">
+          <div class="card-footer d-flex flex-wrap justify-content-end gap-2">
+            <button class="btn btn-sm me-auto" type="button" @click="delCard" :class="delCardArmed ? 'btn-danger' : 'btn-outline-danger'">{{ delCardArmed ? '¿Seguro? Tocá de nuevo' : '🗑️ Borrar' }}</button>
             <button class="btn btn-outline-secondary btn-sm" type="button" @click="closeCard">Descartar</button>
             <button class="btn btn-primary btn-sm" type="button" @click="saveCard">Guardar</button>
           </div>
@@ -186,6 +190,17 @@
       scrum: { name: 'Scrum', columns: ['Backlog', 'Para hacer', 'En curso', 'En revisión', 'Hecho'] },
       daki: { name: 'Daki', columns: ['Drop', 'Add', 'Keep', 'Improve'] },
       vacio: { name: 'Vacío', columns: [] }
+    };
+
+    // Acentos de la paleta Dracula (igual que en Pixelart); la clave es la tecla.
+    const COLORES = {
+      1: { nombre: 'rojo', hex: '#ff5555' },
+      2: { nombre: 'naranja', hex: '#ffb86c' },
+      3: { nombre: 'amarillo', hex: '#f1fa8c' },
+      4: { nombre: 'verde', hex: '#50fa7b' },
+      5: { nombre: 'cian', hex: '#8be9fd' },
+      6: { nombre: 'violeta', hex: '#bd93f9' },
+      7: { nombre: 'rosa', hex: '#ff79c6' }
     };
 
     function applyPreset(id) {
@@ -301,6 +316,7 @@
           newCol: '',
           addingCol: false,
           presets: PRESETS,
+          colores: COLORES,
           presetSel: 'kanban',
           editingColId: null,
           draftTitle: '',
@@ -310,7 +326,7 @@
           resetArmed: false,
           loadArmed: false,
           delColArmed: null,
-          delCardArmed: null,
+          delCardArmed: false,
           clearArmed: null
         };
       },
@@ -358,6 +374,8 @@
           this.touch();
         },
         openCard(col, card) {
+          clearTimeout(delCardTimer);
+          this.delCardArmed = false;
           this.editing = { colId: col.id, cardId: card.id, title: card.title, desc: card.desc };
           this.$nextTick(() => {
             const input = document.getElementById('card-title');
@@ -376,19 +394,33 @@
           }
           this.editing = null;
         },
+        paintCard(event) {
+          if (this.editing || event.ctrlKey || event.metaKey || event.altKey || !/^[0-7]$/.test(event.key)) return;
+          if (event.target.closest?.('input, textarea, select')) return;
+          const el = document.querySelector('.card-list > .card:hover');
+          if (!el) return;
+          const found = findCard(this.columns, el.parentElement.dataset.colId, el.dataset.id);
+          if (!found) return;
+          if (event.key === '0') delete found.card.color;
+          else found.card.color = event.key;
+          this.touch();
+        },
         closeCard() {
           this.editing = null;
         },
-        delCard(col, card) {
-          if (this.delCardArmed !== card.id) {
-            this.delCardArmed = card.id;
+        delCard() {
+          if (!this.delCardArmed) {
+            this.delCardArmed = true;
             clearTimeout(delCardTimer);
-            delCardTimer = setTimeout(() => { this.delCardArmed = null; }, 5000);
+            delCardTimer = setTimeout(() => { this.delCardArmed = false; }, 5000);
             return;
           }
           clearTimeout(delCardTimer);
-          this.delCardArmed = null;
-          col.cards = col.cards.filter(k => k.id !== card.id);
+          this.delCardArmed = false;
+          const found = findCard(this.columns, this.editing.colId, this.editing.cardId);
+          this.editing = null;
+          if (!found) return;
+          found.col.cards = found.col.cards.filter(k => k.id !== found.card.id);
           this.touch();
           this.showNotice('Tarjeta borrada.');
         },
@@ -538,6 +570,7 @@
         }
       },
       mounted() {
+        document.addEventListener('keydown', this.paintCard);
         this.initSortables();
       },
       updated() {

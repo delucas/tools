@@ -8,8 +8,9 @@ Agregá columnas con **+ Agregar** o cargá una **plantilla** (Kanban, Scrum, Da
 
 - En cada columna, escribí al pie y tocá `+` (o Enter) para agregar tarjetas.
 - Arrastrá tarjetas entre columnas y columnas entre sí (manijas `⠿`).
-- Doble-click o `✏️` abre la tarjeta: título + explicación en texto plano. Las tarjetas con explicación muestran `📝`.
-- Click en el título de una columna lo renombra; `🧹` vacía la columna y `×` borra (tarjetas y columnas piden doble toque).
+- Click en una tarjeta la abre: título + explicación en texto plano, y `🗑️ Borrar` (con doble toque). Las tarjetas con explicación muestran `📝`.
+- Con el mouse sobre una tarjeta, las teclas `1` a `7` la pintan con la paleta Dracula (rojo, naranja, amarillo, verde, cian, violeta, rosa) y `0` le saca el color.
+- Click en el título de una columna lo renombra; `🧹` vacía la columna y `×` la borra (ambos piden doble toque).
 - **JSON ⬇️ / MD ⬇️** exportan el tablero (el Markdown se pega en MarkPress); **📥 Importar** lo restaura desde un JSON.
 
 Todo se guarda en este navegador y sobrevive al recargar.

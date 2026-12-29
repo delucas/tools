@@ -22,6 +22,33 @@ const RAIZ_PATH = fileURLToPath(RAIZ);
 const plano = (valor) => JSON.parse(JSON.stringify(valor));
 
 const CASOS = {
+  auriculares: {
+    exportar: ['posAFrec', 'frecAPos', 'textoFrec', 'zonaDe', 'aDb', 'resumirOnda', 'diagnosticar'],
+    pruebas: (t) => [
+      ['frecuencias: escala logarítmica, ida y vuelta', () => {
+        assert.equal(t.posAFrec(0), 20);
+        assert.ok(Math.abs(t.posAFrec(1) - 20000) < 1e-6);
+        assert.ok(Math.abs(t.posAFrec(t.frecAPos(440)) - 440) < 1e-6);
+        assert.ok(Math.abs(t.posAFrec(2) - 20000) < 1e-6);
+        assert.equal(t.textoFrec(440.4), '440 Hz');
+        assert.equal(t.textoFrec(1500), '1,50 kHz');
+        assert.equal(t.zonaDe(30), 'subgraves');
+        assert.equal(t.zonaDe(10000), 'agudos');
+      }],
+      ['aDb: escala y silencio', () => {
+        assert.equal(t.aDb(1), 0);
+        assert.equal(t.aDb(0), -100);
+        assert.ok(Math.abs(t.aDb(0.5) + 6.02) < 0.01);
+      }],
+      ['resumirOnda: extremos por tramo', () => {
+        assert.deepEqual(plano(t.resumirOnda([0.1, -0.5, 0.9, 0.2], 2)), [[-0.5, 0.1], [0, 0.9]]);
+        assert.equal(t.resumirOnda([0.5], 4).length, 4);
+      }],
+      ['diagnosticar: umbrales', () => {
+        assert.deepEqual([-80, -40, -10, 0].map(d => t.diagnosticar(d).nivel), ['mal', 'bajo', 'bien', 'alto']);
+      }],
+    ],
+  },
   coto: {
     exportar: ['codigoDe', 'fotoDe', 'cantidadValida', 'escribirPedido', 'leerPedido', 'productoDesdeJson', 'normalizarEstado', 'catalogoATexto', 'sumarCatalogo'],
     pruebas: (t) => [

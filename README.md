@@ -97,6 +97,7 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`teclado`](./teclado) | ⌨️ Teclado: detectá la distribución de tu teclado y probá que todas las teclas respondan. |
 | [`mouse`](./mouse) | 🖱️ Mouse: testeá clicks, CPS, reacción, movimiento, rueda y sensibilidad efectiva. |
 | [`fortaleza`](./fortaleza) | 🏰 Fortaleza: cuánto aguanta tu contraseña, con entropía, patrones detectados y tiempo de crackeo por escenario. |
+| [`auriculares`](./auriculares) | 🎧 Auriculares: probá canales, fase, frecuencias y micrófono, con nivel por canal y grabación. |
 | [`joystick`](./joystick) | 🎮 Joystick: probá botones, gatillos y palancas, con deriva, zona muerta, circularidad y vibración. |
 | [`pantalla`](./pantalla) | 🖥️ Pantalla: píxeles muertos, colores, degradés, damero de 1 px y frecuencia de refresco. |
 | [`eco`](./eco) | 🟢 Eco: repetí la secuencia de colores que crece cada ronda, con ranking, histórico y gráfico de evolución. |

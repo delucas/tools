@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%26%23x1f3a7%3B%3C/text%3E%3C/svg%3E">
+  <title>Auriculares</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <style>
+    select.form-select { font-size: 16px; }
+    canvas { display: block; width: 100%; height: 140px; background: var(--bs-tertiary-bg); }
+    .frecuencia { font-variant-numeric: tabular-nums; }
+    p.signature { font-size: 0.8em; }
+  </style>
+</head>
+<body>
+  <main class="container py-4" style="max-width: 960px;">
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">🎧 Auriculares</h1>
+        <p class="text-body-secondary mb-0">Probá cada canal, la fase, las frecuencias y, si tienen, el micrófono.</p>
+      </div>
+      <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button" aria-label="Cambiar tema">🌙</button>
+    </div>
+
+    <div id="error" class="alert alert-warning d-none" role="alert"></div>
+
+    <section class="card mb-3" aria-labelledby="t-salida">
+      <div class="card-body">
+        <h2 id="t-salida" class="h6 mb-3">🔊 Salida</h2>
+        <div class="row g-3 align-items-end">
+          <div id="grupo-salida" class="col-12 col-md-6 d-none">
+            <label for="salida" class="form-label small mb-1">Dispositivo</label>
+            <select id="salida" class="form-select"></select>
+          </div>
+          <div class="col-12 col-md-6">
+            <label for="volumen" class="form-label small mb-1">Volumen de la prueba: <strong id="volumen-valor"></strong></label>
+            <input id="volumen" type="range" class="form-range" min="0" max="100" value="30">
+          </div>
+        </div>
+        <p id="ayuda-salida" class="small text-body-secondary mb-0 mt-2">Suena por la salida predeterminada del sistema. Empezá con el volumen bajo.</p>
+      </div>
+    </section>
+
+    <section class="card mb-3" aria-labelledby="t-canales">
+      <div class="card-body">
+        <h2 id="t-canales" class="h6 mb-2">↔️ Canales</h2>
+        <p class="small text-body-secondary">Cada botón tiene que sonar solo de su lado. Si suena del otro, están al revés; si suena de los dos, la salida está en mono.</p>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <button class="btn btn-outline-primary" type="button" data-prueba="izq">◀ Izquierdo</button>
+          <button class="btn btn-outline-primary" type="button" data-prueba="ambos">Ambos</button>
+          <button class="btn btn-outline-primary" type="button" data-prueba="der">Derecho ▶</button>
+          <button class="btn btn-outline-primary" type="button" data-prueba="paseo">🔁 De lado a lado</button>
+        </div>
+        <h3 class="h6 mb-2">Fase</h3>
+        <p class="small text-body-secondary">«En fase» se oye lleno y en el centro de la cabeza; «Invertida», hueco y sin centro. Si los notás al revés, un auricular tiene la polaridad cambiada.</p>
+        <div class="d-flex flex-wrap gap-2">
+          <button class="btn btn-outline-primary" type="button" data-prueba="fase">En fase</button>
+          <button class="btn btn-outline-primary" type="button" data-prueba="contrafase">Invertida</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card mb-3" aria-labelledby="t-frecuencias">
+      <div class="card-body">
+        <h2 id="t-frecuencias" class="h6 mb-2">〰️ Frecuencias</h2>
+        <p class="small text-body-secondary">En los graves escuchá si algo vibra o zumba; en el resto, si hay saltos bruscos de volumen o un lado suena más que el otro. No oír los extremos es normal: depende de tu oído y tu edad tanto como del auricular.</p>
+        <label for="frecuencia" class="form-label mb-1"><strong id="frecuencia-valor" class="frecuencia fs-5"></strong> <span id="frecuencia-zona" class="small text-body-secondary"></span></label>
+        <input id="frecuencia" type="range" class="form-range" min="0" max="1000" value="566">
+        <div class="d-flex flex-wrap gap-2 mt-2">
+          <button class="btn btn-outline-primary" type="button" data-prueba="tono">Tono fijo</button>
+          <button class="btn btn-outline-primary" type="button" data-prueba="barrido">Barrido de 20 Hz a 20 kHz</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card mb-3" aria-labelledby="t-mic">
+      <div class="card-body">
+        <h2 id="t-mic" class="h6 mb-2">🎙️ Micrófono <span class="fw-normal text-body-secondary">(si tienen)</span></h2>
+        <p class="small text-body-secondary">Nada se sube ni se guarda: la grabación vive en esta pestaña hasta que la cerrás.</p>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <button id="mic" class="btn btn-primary" type="button">Activar micrófono</button>
+          <button id="grabar" class="btn btn-outline-danger" type="button" disabled>⏺ Grabar</button>
+          <button id="escucharme" class="btn btn-outline-secondary" type="button" aria-pressed="false" disabled>👂 Escucharme en vivo</button>
+        </div>
+
+        <div id="panel-mic" class="d-none">
+          <div class="row g-3 mb-2">
+            <div class="col-12 col-md-7">
+              <label for="entrada" class="form-label small mb-1">Micrófono</label>
+              <select id="entrada" class="form-select"></select>
+            </div>
+            <div class="col-12 col-md-5 d-flex align-items-end">
+              <div class="form-check form-switch">
+                <input id="mejoras" class="form-check-input" type="checkbox" role="switch">
+                <label for="mejoras" class="form-check-label small">Limpiar ruido y eco, como en una llamada</label>
+              </div>
+            </div>
+          </div>
+          <p id="info-mic" class="small text-body-secondary mb-2"></p>
+          <div id="niveles" class="mb-2"></div>
+          <p id="saturado" class="small text-danger d-none mb-2">Saturó: bajá la ganancia o alejá el micrófono.</p>
+          <canvas id="espectro" class="rounded" role="img" aria-label="Frecuencias que capta el micrófono en vivo"></canvas>
+          <p class="d-flex justify-content-between small text-body-secondary mb-0"><span>20 Hz</span><span>Frecuencias en vivo</span><span>20 kHz</span></p>
+          <p class="small text-body-secondary mt-2 mb-1">Usá «Escucharme en vivo» solo con los auriculares puestos: con parlantes, acopla.</p>
+          <p class="small text-body-secondary mb-0">¿No sabés si es el de los auriculares? Dale golpecitos suaves: si el nivel no salta, estás usando otro.</p>
+        </div>
+
+        <div id="panel-grabacion" class="d-none mt-3">
+          <h3 class="h6 mb-2">Tu grabación</h3>
+          <canvas id="onda" class="rounded mb-2" role="img" aria-label="Forma de onda de la grabación, un renglón por canal"></canvas>
+          <p id="diagnostico" class="small mb-2" role="status"></p>
+          <audio id="audio" class="w-100" controls></audio>
+          <a id="descargar" class="btn btn-outline-secondary btn-sm mt-2">⬇️ Descargar</a>
+        </div>
+      </div>
+    </section>
+
+    <details class="mb-3">
+      <summary class="fw-semibold">¿Son Bluetooth y suenan peor al activar el micrófono?</summary>
+      <p class="small text-body-secondary mb-0 mt-1">Es normal en la mayoría: para usar el micrófono pasan del modo música al modo llamada, que tiene menos calidad y muchas veces es mono. Probá canales y frecuencias con el micrófono desactivado.</p>
+    </details>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script>
+    // __PURE_START__
+    const F_MIN = 20, F_MAX = 20000;
+
+    // El control va de 0 a 1 en escala logarítmica, como oye el oído.
+    function posAFrec(pos) { return F_MIN * (F_MAX / F_MIN) ** Math.min(1, Math.max(0, pos)); }
+    function frecAPos(f) { return Math.log(f / F_MIN) / Math.log(F_MAX / F_MIN); }
+
+    function textoFrec(f) {
+      return f < 1000 ? `${Math.round(f)} Hz` : `${(f / 1000).toFixed(f < 10000 ? 2 : 1).replace('.', ',')} kHz`;
+    }
+
+    function zonaDe(f) {
+      return f < 60 ? 'subgraves' : f < 250 ? 'graves' : f < 2000 ? 'medios' : f < 6000 ? 'medios agudos' : 'agudos';
+    }
+
+    function aDb(amplitud) { return amplitud > 0 ? Math.max(-100, 20 * Math.log10(amplitud)) : -100; }
+
+    // Mínimo y máximo de cada tramo, para dibujar la onda.
+    function resumirOnda(muestras, tramos) {
+      const salida = [];
+      for (let i = 0; i < tramos; i++) {
+        const desde = Math.floor(i * muestras.length / tramos);
+        const hasta = Math.floor((i + 1) * muestras.length / tramos);
+        let min = 0, max = 0;
+        for (let j = desde; j < hasta; j++) {
+          if (muestras[j] < min) min = muestras[j];
+          if (muestras[j] > max) max = muestras[j];
+        }
+        salida.push([min, max]);
+      }
+      return salida;
+    }
+
+    function diagnosticar(pico) {
+      if (pico < -50) return { nivel: 'mal', texto: '❌ Casi no se grabó nada. Fijate si el micrófono está silenciado o si elegiste otro.' };
+      if (pico < -30) return { nivel: 'bajo', texto: '⚠️ Se grabó muy bajo. Subí la ganancia en el sistema o acercá el micrófono.' };
+      if (pico > -0.5) return { nivel: 'alto', texto: '⚠️ Saturó: bajá la ganancia o alejá el micrófono.' };
+      return { nivel: 'bien', texto: '✅ Buen nivel. Escuchala para juzgar cómo suena.' };
+    }
+    // __PURE_END__
+
+    (() => {
+      // Sin memoria a propósito, igual que Pre-flight: nada se guarda.
+      const $ = (id) => document.getElementById(id);
+      const MAX_GRABACION = 15, DURACION_BARRIDO = 20;
+      const botones = [...document.querySelectorAll('[data-prueba]')];
+      let ctx, maestro;          // salida
+      let prueba = null;         // { tipo, parar }
+      let mic = null;            // { stream, fuente, analizadores, monitor }
+      let pedido = 0;            // descarta permisos que llegan tarde
+      let grabador = null, relojGrabacion = 0, urlGrabacion = '';
+
+      function mostrarError(texto) {
+        $('error').textContent = texto || '';
+        $('error').classList.toggle('d-none', !texto);
+      }
+
+      function audio() {
+        if (!ctx) {
+          ctx = new (window.AudioContext || window.webkitAudioContext)();
+          maestro = ctx.createGain();
+          maestro.connect(ctx.destination);
+          ajustarVolumen();
+        }
+        ctx.resume();
+        return ctx;
+      }
+
+      function ajustarVolumen() {
+        const v = Number($('volumen').value);
+        $('volumen-valor').textContent = `${v} %`;
+        // Al cuadrado, para que el recorrido se sienta parejo; tope 0,5 para cuidar el oído.
+        if (maestro) maestro.gain.setTargetAtTime((v / 100) ** 2 * 0.5, ctx.currentTime, 0.02);
+        $('audio').volume = v / 100;
+        ajustarMonitor();
+      }
+
+      // ---------- Pruebas de sonido ----------
+      function frecuencia() {
+        return Math.min(posAFrec(Number($('frecuencia').value) / 1000), (ctx?.sampleRate || 48000) * 0.45);
+      }
+
+      function mostrarFrecuencia() {
+        const f = posAFrec(Number($('frecuencia').value) / 1000);
+        $('frecuencia-valor').textContent = textoFrec(f);
+        $('frecuencia-zona').textContent = zonaDe(f);
+        $('frecuencia').setAttribute('aria-valuetext', textoFrec(f));
+      }
+
+      function marcar(tipo) {
+        botones.forEach(b => {
+          const activo = b.dataset.prueba === tipo;
+          b.classList.toggle('btn-primary', activo);
+          b.classList.toggle('btn-outline-primary', !activo);
+          b.setAttribute('aria-pressed', String(activo));
+        });
+      }
+
+      function pararPrueba() {
+        prueba?.parar();
+        prueba = null;
+        marcar(null);
+      }
+
+      function ruidoGrave(c) {
+        const buffer = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+        const datos = buffer.getChannelData(0);
+        for (let i = 0; i < datos.length; i++) datos[i] = Math.random() * 2 - 1;
+        const fuente = c.createBufferSource(), filtro = c.createBiquadFilter(), refuerzo = c.createGain();
+        fuente.buffer = buffer;
+        fuente.loop = true;
+        filtro.type = 'lowpass';
+        filtro.frequency.value = 400;
+        refuerzo.gain.value = 4; // compensa lo que recorta el filtro
+        fuente.connect(filtro).connect(refuerzo);
+        return [fuente, refuerzo];
+      }
+
+      function iniciarPrueba(tipo) {
+        const repetida = prueba?.tipo === tipo;
+        pararPrueba();
+        if (repetida) return; // el mismo botón enciende y apaga
+        const c = audio(), t = c.currentTime;
+        const envolvente = c.createGain(), izq = c.createGain(), der = c.createGain(), mezcla = c.createChannelMerger(2);
+        envolvente.connect(izq).connect(mezcla, 0, 0);
+        envolvente.connect(der).connect(mezcla, 0, 1);
+        mezcla.connect(maestro);
+        envolvente.gain.setValueAtTime(0, t);
+        envolvente.gain.linearRampToValueAtTime(1, t + 0.03);
+
+        let fuente, ultimo, dura = 0, cuadro = 0;
+        if (tipo === 'fase' || tipo === 'contrafase') {
+          [fuente, ultimo] = ruidoGrave(c);
+          der.gain.value = tipo === 'fase' ? 1 : -1;
+          dura = 5;
+        } else {
+          fuente = ultimo = c.createOscillator();
+          fuente.frequency.value = 440;
+          if (tipo === 'izq') { der.gain.value = 0; dura = 2; }
+          if (tipo === 'der') { izq.gain.value = 0; dura = 2; }
+          if (tipo === 'ambos') dura = 2;
+          if (tipo === 'paseo') {
+            // Potencia constante: el volumen no baja al pasar por el centro.
+            const curva = (desfase) => Float32Array.from({ length: 129 }, (_, i) => Math.abs(Math.cos(i / 128 * Math.PI + desfase)));
+            dura = 8;
+            izq.gain.setValueCurveAtTime(curva(0), t, dura);
+            der.gain.setValueCurveAtTime(curva(Math.PI / 2), t, dura);
+          }
+          if (tipo === 'tono') fuente.frequency.value = frecuencia();
+          if (tipo === 'barrido') {
+            dura = DURACION_BARRIDO;
+            const tope = Math.min(F_MAX, c.sampleRate * 0.45);
+            fuente.frequency.setValueAtTime(F_MIN, t);
+            fuente.frequency.exponentialRampToValueAtTime(tope, t + dura);
+            const seguir = () => {
+              const avance = Math.min(1, Math.max(0, (c.currentTime - t) / dura));
+              $('frecuencia').value = frecAPos(F_MIN * (tope / F_MIN) ** avance) * 1000;
+              mostrarFrecuencia();
+              cuadro = requestAnimationFrame(seguir);
+            };
+            seguir();
+          }
+        }
+        ultimo.connect(envolvente);
+        fuente.start();
+
+        const actual = {
+          tipo,
+          fuente,
+          parar() {
+            cancelAnimationFrame(cuadro);
+            clearTimeout(reloj);
+            const fin = c.currentTime;
+            envolvente.gain.cancelScheduledValues(fin);
+            envolvente.gain.setTargetAtTime(0, fin, 0.015); // corte suave, sin chasquido
+            fuente.stop(fin + 0.12);
+            fuente.onended = () => mezcla.disconnect();
+          }
+        };
+        const reloj = dura ? setTimeout(() => { if (prueba === actual) pararPrueba(); }, dura * 1000) : 0;
+        prueba = actual;
+        marcar(tipo);
+        $('audio').pause();
+      }
+
+      // ---------- Dispositivos ----------
+      function llenar(select, lista, nombre) {
+        const antes = select.value;
+        select.replaceChildren(...lista.map((d, i) => new Option(d.label || `${nombre} ${i + 1}`, d.deviceId)));
+        if (lista.some(d => d.deviceId === antes)) select.value = antes;
+      }
+
+      async function listar() {
+        if (!navigator.mediaDevices?.enumerateDevices) return;
+        const todos = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.deviceId);
+        const salidas = todos.filter(d => d.kind === 'audiooutput');
+        const entradas = todos.filter(d => d.kind === 'audioinput');
+        const elegible = salidas.length > 0 && 'setSinkId' in (window.AudioContext?.prototype || {});
+        $('grupo-salida').classList.toggle('d-none', !elegible);
+        const antes = $('salida').value;
+        llenar($('salida'), salidas, 'Salida');
+        if (elegible && antes && $('salida').value !== antes) elegirSalida(); // se desconectó la elegida
+        llenar($('entrada'), entradas, 'Micrófono');
+        const pista = mic?.stream.getAudioTracks()[0];
+        const id = pista?.getSettings().deviceId;
+        if (entradas.some(d => d.deviceId === id)) $('entrada').value = id;
+
+        $('ayuda-salida').textContent = elegible
+          ? 'Empezá con el volumen bajo.'
+          : 'Suena por la salida predeterminada del sistema. Empezá con el volumen bajo.' +
+            ('setSinkId' in (window.AudioContext?.prototype || {}) ? ' Para elegir otra desde acá, el navegador pide activar antes el micrófono.' : '');
+        if (!pista) return;
+        const a = pista.getSettings(), canales = a.channelCount || 1;
+        const grupo = entradas.find(d => d.deviceId === id)?.groupId;
+        const juntos = elegible && grupo && salidas.find(d => d.deviceId === $('salida').value)?.groupId === grupo;
+        $('info-mic').textContent = [
+          pista.label,
+          canales === 1 ? 'mono' : `${canales} canales`,
+          a.sampleRate && `${(a.sampleRate / 1000).toLocaleString('es-AR')} kHz`,
+          juntos && 'mismo dispositivo que la salida'
+        ].filter(Boolean).join(' · ');
+      }
+
+      async function elegirSalida() {
+        const id = $('salida').value === 'default' ? '' : $('salida').value;
+        try {
+          await audio().setSinkId(id);
+          await $('audio').setSinkId?.(id);
+          mostrarError('');
+        } catch {
+          mostrarError('No se pudo cambiar la salida. Elegí otra o cambiala desde el sistema.');
+        }
+        listar();
+      }
+
+      // ---------- Micrófono ----------
+      function apagarMic() {
+        pedido++;
+        if (grabador?.state === 'recording') grabador.stop();
+        if (mic) {
+          cancelAnimationFrame(mic.cuadro);
+          mic.stream.getTracks().forEach(t => t.stop());
+          mic.fuente.disconnect();
+          mic.monitor.disconnect();
+          mic = null;
+        }
+        $('panel-mic').classList.add('d-none');
+        $('mic').textContent = 'Activar micrófono';
+        $('grabar').disabled = $('escucharme').disabled = true;
+        marcarMonitor(false);
+      }
+
+      // La voz es más baja que los tonos: va directo a la salida, sin el tope de las pruebas.
+      function ajustarMonitor() {
+        const activo = $('escucharme').getAttribute('aria-pressed') === 'true';
+        if (mic) mic.monitor.gain.value = activo ? Number($('volumen').value) / 100 : 0;
+      }
+
+      function marcarMonitor(activo) {
+        $('escucharme').setAttribute('aria-pressed', String(activo));
+        ajustarMonitor();
+        $('escucharme').classList.toggle('btn-secondary', activo);
+        $('escucharme').classList.toggle('btn-outline-secondary', !activo);
+      }
+
+      async function prenderMic(id) {
+        mostrarError('');
+        if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+          mostrarError('El navegador solo permite el micrófono por https o en localhost (make serve), no abriendo el archivo.');
+          return;
+        }
+        apagarMic();
+        const turno = pedido;
+        const mejoras = $('mejoras').checked;
+        const c = audio();
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              ...(id ? { deviceId: { exact: id } } : {}),
+              channelCount: { ideal: 2 },
+              echoCancellation: mejoras, noiseSuppression: mejoras, autoGainControl: mejoras
+            }
+          });
+          if (turno !== pedido) { stream.getTracks().forEach(t => t.stop()); return; }
+          const pista = stream.getAudioTracks()[0];
+          const fuente = c.createMediaStreamSource(stream), monitor = c.createGain();
+          const canales = Math.min(2, pista.getSettings().channelCount || 1);
+          const separador = c.createChannelSplitter(2);
+          fuente.connect(separador);
+          const analizadores = Array.from({ length: canales }, (_, i) => {
+            const a = c.createAnalyser();
+            a.fftSize = 4096;
+            separador.connect(a, i);
+            return a;
+          });
+          monitor.gain.value = 0;
+          fuente.connect(monitor).connect(c.destination);
+          mic = { stream, fuente, monitor, analizadores, cuadro: 0 };
+          pista.addEventListener('ended', () => {
+            if (mic?.stream !== stream) return;
+            apagarMic();
+            mostrarError('Se cortó el micrófono: ¿se desconectaron los auriculares?');
+          });
+        } catch (e) {
+          stream?.getTracks().forEach(t => t.stop());
+          if (turno !== pedido) return;
+          mostrarError({
+            NotAllowedError: 'Permiso denegado: permití el micrófono en el navegador y probá de nuevo.',
+            NotFoundError: 'No hay ningún micrófono. Si tus auriculares no tienen, podés usar igual las otras pruebas.',
+            OverconstrainedError: 'Ese micrófono ya no está disponible. Activalo de nuevo.',
+            NotReadableError: 'Otra aplicación está usando el micrófono. Cerrala y probá de nuevo.'
+          }[e.name] || 'No se pudo activar el micrófono.');
+          return;
+        }
+        $('panel-mic').classList.remove('d-none');
+        $('mic').textContent = 'Desactivar micrófono';
+        $('grabar').disabled = !window.MediaRecorder;
+        $('escucharme').disabled = false;
+        medir();
+        listar();
+      }
+
+      function lienzo(canvas) {
+        const escala = window.devicePixelRatio || 1;
+        const ancho = canvas.clientWidth, alto = canvas.clientHeight;
+        if (canvas.width !== Math.round(ancho * escala)) canvas.width = Math.round(ancho * escala);
+        if (canvas.height !== Math.round(alto * escala)) canvas.height = Math.round(alto * escala);
+        const g = canvas.getContext('2d');
+        g.setTransform(escala, 0, 0, escala, 0, 0);
+        g.clearRect(0, 0, ancho, alto);
+        g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bs-primary');
+        return { g, ancho, alto };
+      }
+
+      function medir() {
+        const { analizadores } = mic, actual = mic;
+        const onda = new Float32Array(analizadores[0].fftSize), espectro = new Uint8Array(analizadores[0].frequencyBinCount);
+        const filas = analizadores.map((_, i) => {
+          const nombre = analizadores.length === 1 ? 'Nivel' : ['Izquierdo', 'Derecho'][i];
+          const fila = document.createElement('div');
+          fila.className = 'd-flex align-items-center gap-2 mb-1 small';
+          fila.innerHTML = `<span style="width: 4.5rem">${nombre}</span><div class="progress flex-grow-1" role="meter" aria-label="${nombre}" aria-valuemin="-60" aria-valuemax="0"><div class="progress-bar" style="transition: none"></div></div><span class="text-end frecuencia" style="width: 4rem"></span>`;
+          return fila;
+        });
+        $('niveles').replaceChildren(...filas);
+        let saturoHasta = 0;
+        const dibujar = () => {
+          if (mic !== actual) return;
+          analizadores.forEach((a, i) => {
+            a.getFloatTimeDomainData(onda);
+            const pico = onda.reduce((m, v) => Math.max(m, Math.abs(v)), 0), db = aDb(pico);
+            if (pico >= 0.99) saturoHasta = performance.now() + 1500;
+            const [, barra, texto] = filas[i].children;
+            barra.firstChild.style.width = `${Math.max(0, (db + 60) / 60 * 100)}%`;
+            barra.setAttribute('aria-valuenow', String(Math.round(Math.max(-60, db))));
+            texto.textContent = `${Math.round(db)} dB`;
+          });
+          $('saturado').classList.toggle('d-none', performance.now() > saturoHasta);
+
+          analizadores[0].getByteFrequencyData(espectro);
+          const { g, ancho, alto } = lienzo($('espectro'));
+          const porHz = analizadores[0].fftSize / ctx.sampleRate;
+          for (let x = 0; x < ancho; x += 3) {
+            const desde = Math.floor(posAFrec(x / ancho) * porHz);
+            const hasta = Math.max(desde + 1, Math.floor(posAFrec((x + 3) / ancho) * porHz));
+            let v = 0;
+            for (let k = desde; k < hasta && k < espectro.length; k++) v = Math.max(v, espectro[k]);
+            g.fillRect(x, alto - v / 255 * alto, 2, v / 255 * alto);
+          }
+          mic.cuadro = requestAnimationFrame(dibujar);
+        };
+        dibujar();
+      }
+
+      // ---------- Grabación ----------
+      function grabar() {
+        if (grabador?.state === 'recording') { grabador.stop(); return; }
+        if (!mic) return;
+        const partes = [];
+        let g;
+        try {
+          g = new MediaRecorder(mic.stream);
+          g.start();
+        } catch {
+          mostrarError('Este navegador no pudo grabar el micrófono.');
+          return;
+        }
+        grabador = g;
+        $('audio').pause();
+        marcarMonitor(false);
+        let quedan = MAX_GRABACION;
+        const texto = () => { $('grabar').textContent = `⏹ Terminar (${quedan} s)`; };
+        texto();
+        relojGrabacion = setInterval(() => { if (--quedan <= 0) g.stop(); else texto(); }, 1000);
+        g.ondataavailable = (e) => { if (e.data.size) partes.push(e.data); };
+        g.onstop = () => {
+          clearInterval(relojGrabacion);
+          $('grabar').textContent = '⏺ Grabar';
+          mostrarGrabacion(new Blob(partes, { type: g.mimeType }));
+        };
+      }
+
+      async function mostrarGrabacion(blob) {
+        URL.revokeObjectURL(urlGrabacion);
+        urlGrabacion = URL.createObjectURL(blob);
+        $('audio').src = urlGrabacion;
+        $('descargar').href = urlGrabacion;
+        $('descargar').download = `prueba-microfono.${/mp4/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : 'webm'}`;
+        $('panel-grabacion').classList.remove('d-none');
+        $('diagnostico').textContent = 'Analizando…';
+        try {
+          const buffer = await audio().decodeAudioData(await blob.arrayBuffer());
+          const { g, ancho, alto } = lienzo($('onda'));
+          const n = buffer.numberOfChannels, renglon = alto / n;
+          let pico = 0;
+          for (let c = 0; c < n; c++) {
+            const centro = renglon * (c + 0.5);
+            resumirOnda(buffer.getChannelData(c), Math.floor(ancho)).forEach(([min, max], x) => {
+              pico = Math.max(pico, -min, max);
+              const arriba = Math.min(1, max) * renglon / 2, abajo = Math.min(1, -min) * renglon / 2;
+              g.fillRect(x, centro - arriba, 1, Math.max(1, arriba + abajo));
+            });
+          }
+          const db = aDb(pico);
+          $('diagnostico').textContent = `${diagnosticar(db).texto} (pico: ${Math.round(db)} dB, ${buffer.duration.toFixed(1).replace('.', ',')} s)`;
+        } catch {
+          $('diagnostico').textContent = 'No se pudo dibujar la onda, pero podés escuchar la grabación.';
+        }
+      }
+
+      // ---------- Eventos ----------
+      botones.forEach(b => b.addEventListener('click', () => iniciarPrueba(b.dataset.prueba)));
+      $('volumen').addEventListener('input', ajustarVolumen);
+      $('frecuencia').addEventListener('input', () => {
+        if (prueba?.tipo === 'barrido') pararPrueba();
+        mostrarFrecuencia();
+        if (prueba?.tipo === 'tono') prueba.fuente.frequency.setTargetAtTime(frecuencia(), ctx.currentTime, 0.01);
+      });
+      $('salida').addEventListener('change', elegirSalida);
+      $('mic').addEventListener('click', () => { if (mic) { apagarMic(); listar(); } else prenderMic(); });
+      $('entrada').addEventListener('change', () => prenderMic($('entrada').value));
+      $('mejoras').addEventListener('change', () => { if (mic) prenderMic($('entrada').value); });
+      $('escucharme').addEventListener('click', () => marcarMonitor($('escucharme').getAttribute('aria-pressed') !== 'true'));
+      $('grabar').addEventListener('click', grabar);
+      $('audio').addEventListener('play', () => { pararPrueba(); marcarMonitor(false); });
+      navigator.mediaDevices?.addEventListener?.('devicechange', listar);
+      window.addEventListener('pagehide', () => { pararPrueba(); apagarMic(); });
+
+      const tema = (t) => {
+        document.documentElement.setAttribute('data-bs-theme', t);
+        $('theme-toggle').textContent = t === 'dark' ? '☀️' : '🌙';
+      };
+      tema(document.documentElement.getAttribute('data-bs-theme'));
+      $('theme-toggle').addEventListener('click', () => {
+        const nuevo = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', nuevo); } catch { /* modo privado */ }
+        tema(nuevo);
+      });
+
+      ajustarVolumen();
+      mostrarFrecuencia();
+      listar();
+    })();
+  </script>
+</body>
+</html>

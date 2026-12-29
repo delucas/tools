@@ -22,6 +22,7 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`csv-a-grafico`](./csv-a-grafico) | Convierte un CSV pegado en un gráfico de torta, series o líneas. |
 | [`pseditor`](./pseditor) | Editor de pseudocódigo con resaltado, indentación y operadores Unicode. |
 | [`basket`](./basket) | Lista de compras para cualquier comercio, con cantidades, unidades y orden personalizado. |
+| [`coto`](./coto) | Armá el pedido con tus productos habituales y cargalo de una en el carrito de COTO. |
 | [`board`](./board) | 📌 Board: mini Trello minimalista con columnas y tarjetas arrastrables. |
 | [`miti-miti`](./miti-miti) | Cuentas entre amigos, mitad y mitad: gastos, pagos y liquidación. |
 | [`propinas`](./propinas) | Calculá propina, redondeo y total por persona, y fijá el total o lo que paga cada uno. |

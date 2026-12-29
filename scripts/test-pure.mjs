@@ -22,6 +22,53 @@ const RAIZ_PATH = fileURLToPath(RAIZ);
 const plano = (valor) => JSON.parse(JSON.stringify(valor));
 
 const CASOS = {
+  coto: {
+    exportar: ['codigoDe', 'fotoDe', 'cantidadValida', 'escribirPedido', 'leerPedido', 'productoDesdeJson', 'normalizarEstado', 'catalogoATexto', 'sumarCatalogo'],
+    pruebas: (t) => [
+      ['codigoDe: links y códigos', () => {
+        assert.equal(t.codigoDe('https://www.coto.com.ar/sitios/cdigi/productos/arroz/_/R-00571983-00571983-200?x=1'), '00571983');
+        assert.equal(t.codigoDe('https://www.cotodigital3.com.ar/sitios/cdigi/producto/placeholder/_/A-00568466-00568466-200'), '00568466');
+        assert.equal(t.codigoDe(' 571983 '), '00571983');
+        assert.equal(t.codigoDe('sku00571983'), '00571983');
+        assert.equal(t.codigoDe('arroz'), null);
+        assert.equal(t.codigoDe('https://www.coto.com.ar/categorias/almacen'), null);
+      }],
+      ['fotoDe: carpeta por centena', () => {
+        assert.match(t.fotoDe('00513594'), /\/00513500\/00513594\.jpg$/);
+      }],
+      ['pedido en la URL: ida, vuelta y basura', () => {
+        const c = { '00571983': 2, '00005381': 1 };
+        assert.deepEqual(plano(t.leerPedido(t.escribirPedido(c))), c);
+        assert.deepEqual(plano(t.leerPedido('5x1,00571983x0,00571983xz,<b>')), {});
+        assert.deepEqual(plano(t.leerPedido(null)), {});
+        assert.equal(t.cantidadValida('500'), 99);
+        assert.equal(t.cantidadValida('hola'), 0);
+      }],
+      ['productoDesdeJson: exige que el código coincida', () => {
+        const json = { contents: [{ Main: [{
+          breadcrumbsConstructor: [{ label: 'Inicio' }, { label: 'Almacén' }],
+          record: { attributes: { 'sku.repositoryId': ['sku00571983'], 'sku.displayName': ['Arroz  1kg\n'], 'sku.activePrice': ['2866.700000'], 'product.unidades.esPesable': ['0'] } }
+        }] }] };
+        assert.deepEqual(plano(t.productoDesdeJson('00571983', json)), { id: '00571983', nombre: 'Arroz 1kg', cat: 'Almacén', precio: 2866.7, porPeso: false });
+        assert.equal(t.productoDesdeJson('00571900', json), null);
+        assert.equal(t.productoDesdeJson('00571983', {}), null);
+      }],
+      ['normalizarEstado: descarta repetidos, inválidos y huérfanos', () => {
+        const p = { id: '00571983', nombre: 'Arroz', cat: 'Almacén', fav: true, precio: 10 };
+        const r = t.normalizarEstado({ productos: [p, p, { id: 'x', nombre: 'mal' }], cantidades: { '00571983': 3, '00000001': 1 } });
+        assert.deepEqual(plano(r), { productos: [p], cantidades: { '00571983': 3 } });
+        assert.equal(t.normalizarEstado({}), null);
+      }],
+      ['catálogo en archivo: ida, vuelta y suma sin borrar', () => {
+        const a = { id: '00000001', nombre: 'A', cat: 'X', fav: false, precio: 5 };
+        const b = { id: '00000002', nombre: 'B', cat: 'X', fav: true, precio: 7 };
+        const leidos = t.normalizarEstado(JSON.parse(t.catalogoATexto([{ ...a, nombre: 'A2' }]))).productos;
+        assert.deepEqual(plano(leidos), [{ ...a, nombre: 'A2', precio: 0 }]);
+        assert.deepEqual(plano(t.sumarCatalogo([a, b], leidos)), [{ ...a, nombre: 'A2' }, b]);
+        assert.equal(t.sumarCatalogo([], leidos).length, 1);
+      }],
+    ],
+  },
   crontab: {
     exportar: ['parseCron', 'describirCron', 'proximasEjecuciones', 'contarPorHora'],
     pruebas: (t) => [

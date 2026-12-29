@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%26%23x1F6D2%3B%3C/text%3E%3C/svg%3E">
+  <title>Coto</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <style>
+    [v-cloak] { display: none; }
+    p.signature { font-size: 0.8em; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+    .foto { width: 56px; height: 56px; object-fit: contain; background: #fff; }
+    .cantidad { width: 8.5rem; }
+    .cantidad input { font-size: 16px; }
+    @media (min-width: 992px) {
+      .pedido { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container py-4" id="app" v-cloak>
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">🛒 Coto</h1>
+        <p class="text-body-secondary mb-0">Elegí tus productos habituales y mandalos juntos al carrito de COTO.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-outline-secondary btn-sm" type="button" :disabled="!pedido.length" @click="compartir">🔗 Compartir</button>
+        <button class="btn btn-sm" type="button" :class="armado === 'reset' ? 'btn-danger' : 'btn-outline-secondary'" @click="reiniciar">{{ armado === 'reset' ? '¿Seguro? Tocá de nuevo' : '🗑️ Reiniciar' }}</button>
+        <button class="btn btn-outline-secondary btn-sm" type="button" aria-label="Cambiar tema" @click="cambiarTema">{{ oscuro ? '☀️' : '🌙' }}</button>
+      </div>
+    </div>
+
+    <div v-if="aviso" class="alert alert-success py-2 alert-flotante" role="status">{{ aviso }}</div>
+    <div v-if="deLink" class="alert alert-info py-2" role="note">Estás viendo un pedido compartido. Cualquier cambio que hagas lo guarda en lugar del pedido que tenías.</div>
+
+    <div class="row g-3">
+      <section class="col-12 col-lg-7" aria-label="Productos">
+        <form class="mb-3" @submit.prevent="agregarProducto">
+          <label for="link" class="form-label">Sumar un producto</label>
+          <div class="input-group">
+            <input id="link" v-model="link" class="form-control" type="text" autocomplete="off" placeholder="Link de COTO o código">
+            <button class="btn btn-primary" type="submit" :disabled="!link.trim() || buscando">{{ buscando ? 'Buscando…' : 'Agregar' }}</button>
+          </div>
+          <div v-if="errorLink" class="text-danger small mt-1" role="alert">{{ errorLink }}</div>
+        </form>
+
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+          <button class="btn btn-outline-secondary btn-sm" type="button" :disabled="!productos.length" @click="guardarArchivo">💾 Guardar catálogo</button>
+          <button class="btn btn-outline-secondary btn-sm" type="button" @click="$refs.archivo.click()">📂 Cargar catálogo</button>
+          <input ref="archivo" class="d-none" type="file" accept=".json,application/json" aria-label="Archivo de catálogo" @change="cargarArchivo">
+          <span class="small text-body-secondary">{{ productos.length }} {{ productos.length === 1 ? 'producto' : 'productos' }}</span>
+          <div v-if="errorArchivo" class="text-danger small w-100" role="alert">{{ errorArchivo }}</div>
+        </div>
+
+        <template v-if="productos.length">
+        <label for="filtro" class="visually-hidden">Buscar en tu lista</label>
+        <input id="filtro" v-model="filtro" class="form-control mb-2" type="search" placeholder="Buscar en tu lista">
+        <div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Categorías">
+          <button v-for="c in categorias" :key="c" class="btn btn-sm" type="button" :aria-pressed="categoria === c"
+            :class="categoria === c ? 'btn-primary' : 'btn-outline-secondary'" @click="categoria = categoria === c ? '' : c">{{ c }}</button>
+        </div>
+        </template>
+
+        <div v-if="!productos.length" class="border rounded p-4 text-body-secondary text-center">Tu catálogo está vacío. Pegá el link de un producto de COTO o cargá un archivo guardado.</div>
+        <div v-else-if="!visibles.length" class="border rounded p-4 text-body-secondary text-center">Sin resultados.</div>
+        <ul v-else class="list-group">
+          <li v-for="p in visibles" :key="p.id" class="list-group-item px-2">
+            <div class="d-flex align-items-center gap-2">
+              <input :id="'p-' + p.id" class="form-check-input flex-shrink-0 mt-0" type="checkbox" :checked="!!cantidades[p.id]" @change="alternar(p)">
+              <label :for="'p-' + p.id" class="d-flex align-items-center gap-2 flex-grow-1" style="min-width: 0">
+                <img class="foto rounded flex-shrink-0" :src="fotoDe(p.id)" alt="" loading="lazy" width="56" height="56">
+                <span style="min-width: 0">
+                  <span class="d-block text-break">{{ p.nombre }}</span>
+                  <span class="small text-body-secondary">{{ p.cat }}<template v-if="p.precio"> · {{ pesos(p.precio) }}</template></span>
+                  <span v-if="problemas[p.id]" class="d-block small text-danger">{{ problemas[p.id] }}</span>
+                </span>
+              </label>
+              <div class="d-flex flex-column flex-sm-row gap-1 flex-shrink-0">
+                <button class="btn btn-sm" type="button" :aria-pressed="p.fav" :aria-label="'Favorito: ' + p.nombre" @click="alternarFav(p)">{{ p.fav ? '⭐' : '☆' }}</button>
+                <button class="btn btn-sm" type="button" :class="armado === p.id ? 'btn-danger' : 'btn-outline-secondary'"
+                  :aria-label="(armado === p.id ? 'Confirmar: borrar ' : 'Borrar ') + p.nombre" @click="borrar(p)">{{ armado === p.id ? '¿Borrar?' : '✕' }}</button>
+              </div>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section class="col-12 col-lg-5" aria-label="Pedido">
+        <div class="card pedido">
+          <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <h2 class="h5 mb-0">Pedido</h2>
+              <button v-if="pedido.length" class="btn btn-sm" type="button" :class="armado === 'vaciar' ? 'btn-danger' : 'btn-outline-secondary'" @click="vaciar">{{ armado === 'vaciar' ? '¿Seguro? Tocá de nuevo' : 'Vaciar' }}</button>
+            </div>
+
+            <p v-if="!pedido.length" class="text-body-secondary mb-0">Tildá productos de la lista para armar el pedido.</p>
+            <template v-else>
+              <ul class="list-unstyled mb-2">
+                <li v-for="p in pedido" :key="p.id" class="d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 border-bottom">
+                  <span class="flex-grow-1 small text-break" style="flex-basis: 9rem">{{ p.nombre }}</span>
+                  <div class="input-group cantidad">
+                    <button class="btn btn-outline-secondary" type="button" :aria-label="'Uno menos de ' + p.nombre" @click="cambiarCantidad(p, cantidades[p.id] - 1)">−</button>
+                    <input class="form-control text-center px-1" type="text" inputmode="numeric" :value="cantidades[p.id]" :aria-label="'Cantidad de ' + p.nombre"
+                      @change="cambiarCantidad(p, $event.target.value); $event.target.value = cantidades[p.id] || ''">
+                    <button class="btn btn-outline-secondary" type="button" :aria-label="'Uno más de ' + p.nombre" @click="cambiarCantidad(p, cantidades[p.id] + 1)">+</button>
+                  </div>
+                  <span class="small text-end" style="min-width: 5.5rem">{{ p.precio ? pesos(p.precio * cantidades[p.id]) : '—' }}</span>
+                </li>
+              </ul>
+              <p class="d-flex justify-content-between fw-semibold mb-1"><span>Total estimado</span><span>{{ pesos(total) }}</span></p>
+              <p class="small text-body-secondary">Precio de lista, sin promociones ni envío.<template v-if="sinPrecio"> Falta el precio de {{ sinPrecio }}.</template></p>
+
+              <button class="btn btn-primary w-100" type="button" @click="copiarYAbrir">📋 Copiar pedido y abrir COTO</button>
+              <p class="small text-body-secondary mt-2 mb-0">En COTO, con tu sesión iniciada, tocá el favorito <strong>Cargar pedido</strong>. Si un producto ya estaba en el carrito, puede cambiarle la cantidad.</p>
+            </template>
+
+            <details class="mt-3" :open="!pedido.length">
+              <summary class="fw-semibold">Instalar el favorito (una sola vez)</summary>
+              <p class="small mt-2 mb-2">Arrastrá este botón a la barra de favoritos del navegador:</p>
+              <a class="btn btn-outline-primary btn-sm" :href="favorito" @click.prevent="avisar('Arrastralo a la barra de favoritos')">🛒 Cargar pedido</a>
+              <p class="small mt-2 mb-2">¿No podés arrastrarlo? Creá un favorito cualquiera y reemplazá su dirección por este código:</p>
+              <button class="btn btn-outline-secondary btn-sm" type="button" @click="copiar(favorito, 'Código copiado')">📋 Copiar código</button>
+            </details>
+            <details v-if="pedido.length" class="mt-2">
+              <summary class="fw-semibold">Usar la consola</summary>
+              <p class="small mt-2 mb-2">Si el favorito no anda, copiá el script y pegalo en la consola de COTO.</p>
+              <button class="btn btn-outline-secondary btn-sm" type="button" @click="copiar(scriptConsola(), 'Script copiado')">📋 Copiar script</button>
+            </details>
+            <div v-if="copiaManual" class="mt-3">
+              <label for="manual" class="form-label small">No se pudo copiar solo. Copialo de acá:</label>
+              <textarea id="manual" class="form-control" rows="4" readonly style="font-size: 16px" :value="copiaManual" @focus="$event.target.select()"></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <hr>
+    <p class="small text-body-secondary mb-1">Herramienta personal, sin relación con COTO.</p>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.5.42/vue.global.prod.min.js"
+    integrity="sha512-PREsKi18CyKMgwXMJWtvkzinqjiN0znVfDovmVadp7pKiUpyNGtq7bD2fKElDBmdfH4DGJz8pmAdgihN8NZ8TQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <script>
+    // __PURE_START__
+    const MAX_CANTIDAD = 99;
+
+    // Acepta un link de producto (…/_/R-00571983-00571983-200) o el código suelto.
+    function codigoDe(texto) {
+      const t = String(texto).trim();
+      const m = t.match(/\/[AR]-(\d{8})(?=-|$|[?#])/) || t.match(/^(?:sku|prod)?(\d{1,8})$/i);
+      return m ? m[1].padStart(8, '0') : null;
+    }
+
+    function fotoDe(id) {
+      return `https://static.cotodigital3.com.ar/sitios/fotos/medium/${id.slice(0, 6)}00/${id}.jpg`;
+    }
+
+    function cantidadValida(valor) {
+      const n = Math.floor(Number(valor));
+      return n > 0 ? Math.min(n, MAX_CANTIDAD) : 0;
+    }
+
+    // Pedido en la URL: 00571983x2,00005381x1
+    function escribirPedido(cantidades) {
+      return Object.entries(cantidades).map(([id, n]) => `${id}x${n}`).join(',');
+    }
+
+    function leerPedido(texto) {
+      const cantidades = {};
+      for (const parte of String(texto || '').split(',')) {
+        const m = parte.match(/^(\d{8})x(\d{1,2})$/);
+        if (m && cantidadValida(m[2])) cantidades[m[1]] = cantidadValida(m[2]);
+      }
+      return cantidades;
+    }
+
+    // Extrae lo que usamos del JSON público de COTO. null = el producto no existe.
+    function productoDesdeJson(id, json) {
+      const ficha = json?.contents?.[0]?.Main?.find(m => m?.record?.attributes?.['sku.displayName']);
+      const a = ficha?.record.attributes;
+      if (!a || a['sku.repositoryId']?.[0] !== `sku${id}`) return null;
+      return {
+        id,
+        nombre: String(a['sku.displayName'][0]).trim().replace(/\s+/g, ' '),
+        cat: ficha.breadcrumbsConstructor?.[1]?.label || 'Otros',
+        precio: Number(a['sku.activePrice']?.[0]) || 0,
+        porPeso: a['product.unidades.esPesable']?.[0] === '1'
+      };
+    }
+
+    function normalizarEstado(valor) {
+      if (!valor || !Array.isArray(valor.productos)) return null;
+      const vistos = new Set();
+      const productos = valor.productos.filter(p => {
+        if (!p || !/^\d{8}$/.test(p.id) || typeof p.nombre !== 'string' || vistos.has(p.id)) return false;
+        vistos.add(p.id);
+        return true;
+      }).map(p => ({
+        id: p.id,
+        nombre: p.nombre.slice(0, 200),
+        cat: typeof p.cat === 'string' && p.cat ? p.cat : 'Otros',
+        fav: Boolean(p.fav),
+        precio: Number(p.precio) > 0 ? Number(p.precio) : 0
+      }));
+      const cantidades = {};
+      for (const [id, n] of Object.entries(valor.cantidades || {})) {
+        if (vistos.has(id) && cantidadValida(n)) cantidades[id] = cantidadValida(n);
+      }
+      return { productos, cantidades };
+    }
+
+    // Contenido del archivo: sin carrito ni precios, que envejecen y se vuelven a consultar.
+    function catalogoATexto(productos) {
+      return JSON.stringify({ productos: productos.map(({ id, nombre, cat, fav }) => ({ id, nombre, cat, fav })) }, null, 2);
+    }
+
+    // Suma lo del archivo a lo que hay: actualiza los repetidos y no borra nada.
+    function sumarCatalogo(actuales, nuevos) {
+      const porId = new Map(actuales.map(p => [p.id, p]));
+      for (const n of nuevos) porId.set(n.id, { ...n, precio: n.precio || porId.get(n.id)?.precio || 0 });
+      return [...porId.values()];
+    }
+
+    function sinAcentos(texto) {
+      return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    }
+    // __PURE_END__
+
+    /* Corre DENTRO de coto.com.ar (favorito o consola), no en esta página: se copia
+       con toString(), así que no puede usar nada definido afuera. Usa la misma
+       llamada interna que la web de COTO; si la cambian, hay que ajustarla acá. */
+    async function cargarEnCoto(texto) {
+      if (!/(^|\.)coto(digital)?\.com\.ar$/.test(location.hostname)) {
+        alert('Abrí coto.com.ar y tocá el favorito ahí.');
+        return;
+      }
+      if (window.__cargandoPedido) return;
+      window.__cargandoPedido = true;
+      try {
+        if (!texto) {
+          try { texto = await navigator.clipboard.readText(); } catch { /* sin permiso: se pide a mano */ }
+          if (!/^\{"coto":/.test(texto || '')) texto = prompt('Pegá acá el pedido copiado:');
+          if (!texto) return;
+        }
+        let items = [];
+        try {
+          items = JSON.parse(texto).coto.filter(i => /^\d{8}$/.test(i[0]) && Number.isInteger(i[1]) && i[1] > 0 && i[1] < 100);
+        } catch { /* queda vacío */ }
+
+        document.getElementById('pedido-coto')?.remove();
+        const panel = document.createElement('div');
+        panel.id = 'pedido-coto';
+        panel.setAttribute('role', 'status');
+        panel.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;width:340px;max-width:calc(100vw - 32px);max-height:80vh;overflow:auto;padding:16px;background:#fff;color:#222;border:1px solid #999;border-radius:8px;box-shadow:0 4px 20px #0005;font:15px/1.4 sans-serif';
+        document.body.append(panel);
+        const linea = (t, negrita) => {
+          const p = document.createElement('p');
+          p.style.cssText = `margin:0 0 8px;${negrita ? 'font-weight:bold' : ''}`;
+          p.textContent = t;
+          panel.append(p);
+          return p;
+        };
+        const boton = (t, accion) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.style.cssText = 'margin:4px 8px 0 0;padding:6px 12px;border:1px solid #999;border-radius:6px;background:#eee;color:#222';
+          b.textContent = t;
+          b.onclick = accion;
+          panel.append(b);
+        };
+        const cerrar = () => boton('Cerrar', () => panel.remove());
+
+        if (!items.length) {
+          linea('Eso no es un pedido. Volvé a copiarlo desde la herramienta.', true);
+          return cerrar();
+        }
+        let token;
+        try {
+          token = JSON.parse(sessionStorage.getItem('_dynSessConf') ?? localStorage.getItem('_dynSessConf')).sessionConfirmationNumber;
+        } catch { /* sin sesión */ }
+        if (!token) {
+          linea('No encontré tu sesión. Recargá COTO y probá de nuevo.', true);
+          return cerrar();
+        }
+
+        const estado = linea('', true);
+        const fallas = [];
+        let entraron = 0;
+        let corte = '';
+        for (const [i, [id, cantidad, nombre]] of items.entries()) {
+          estado.textContent = `Agregando ${i + 1} de ${items.length}…`;
+          let motivo;
+          try {
+            const r = await fetch(`/rest/model/atg/actors/cCarritoActor/addOrRemoveItemToOrderV2?pushSite=CotoDigital&_dynSessConf=${encodeURIComponent(token)}`, {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ skuId: `sku${id}`, prodId: `prod${id}`, quantity: cantidad, sucPickUp: null, cambiaSuc: 'true' }),
+              signal: AbortSignal.timeout(30000)
+            });
+            if (r.status === 409) corte = 'La sesión venció. Recargá COTO y probá de nuevo.';
+            else if (!r.ok) motivo = `COTO respondió con error ${r.status}`;
+            else {
+              const d = await r.json();
+              const codigo = String(d.codigoError);
+              if (codigo === '0') entraron++;
+              else if (codigo === '2') corte = 'Iniciá sesión en COTO y probá de nuevo.';
+              else if (codigo === '5') corte = 'Elegí un domicilio de entrega en COTO y probá de nuevo.';
+              else motivo = d.mensajeError || `Error ${codigo}`;
+            }
+          } catch {
+            motivo = 'Sin respuesta clara: fijate en el carrito si entró';
+          }
+          if (corte) break;
+          if (motivo) fallas.push(`${cantidad} × ${nombre || id}: ${motivo}`);
+        }
+
+        estado.textContent = `${entraron === items.length ? '✅' : '⚠️'} Entraron ${entraron} de ${items.length} productos.`;
+        if (corte) linea(corte, true);
+        if (fallas.length) {
+          linea('No entraron:', true);
+          fallas.forEach(f => linea(f));
+        }
+        if (entraron) boton('Ver carrito', () => location.assign('/carrito'));
+        cerrar();
+      } finally {
+        window.__cargandoPedido = false;
+      }
+    }
+
+    const CLAVE = 'coto';
+    const FAVORITO = 'javascript:' + encodeURIComponent(`void (${cargarEnCoto})()`);
+    const formatoPesos = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
+    let avisoTimer, armadoTimer;
+
+    async function consultar(id) {
+      const r = await fetch(`https://www.coto.com.ar/sitios/cdigi/productos/_/R-${id}-${id}-200?format=json`, { signal: AbortSignal.timeout(20000) });
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(`COTO respondió ${r.status}`);
+      return productoDesdeJson(id, await r.json());
+    }
+
+    function cargarEstado() {
+      let guardado = null;
+      try { guardado = normalizarEstado(JSON.parse(localStorage.getItem(CLAVE))); } catch { /* se arranca vacío */ }
+      const base = guardado || { productos: [], cantidades: {} };
+      const compartido = leerPedido(new URLSearchParams(location.search).get('pedido'));
+      if (!Object.keys(compartido).length) return { ...base, deLink: false };
+      for (const id of Object.keys(compartido)) {
+        if (!base.productos.some(p => p.id === id)) base.productos.push({ id, nombre: `Producto ${id}`, cat: 'Otros', fav: false, precio: 0 });
+      }
+      return { productos: base.productos, cantidades: compartido, deLink: true };
+    }
+
+    Vue.createApp({
+      data() {
+        return {
+          ...cargarEstado(),
+          filtro: '', categoria: '', link: '', errorLink: '', errorArchivo: '', buscando: false,
+          problemas: {}, aviso: '', armado: '', copiaManual: '', favorito: FAVORITO,
+          oscuro: document.documentElement.getAttribute('data-bs-theme') === 'dark'
+        };
+      },
+      computed: {
+        categorias() {
+          return ['⭐', ...[...new Set(this.productos.map(p => p.cat))].sort((a, b) => a.localeCompare(b, 'es'))];
+        },
+        visibles() {
+          const q = sinAcentos(this.filtro.trim());
+          return this.productos
+            .filter(p => (!this.categoria || (this.categoria === '⭐' ? p.fav : p.cat === this.categoria)) && sinAcentos(p.nombre).includes(q))
+            .sort((a, b) => b.fav - a.fav);
+        },
+        pedido() { return this.productos.filter(p => this.cantidades[p.id]); },
+        total() { return this.pedido.reduce((s, p) => s + p.precio * this.cantidades[p.id], 0); },
+        sinPrecio() {
+          const n = this.pedido.filter(p => !p.precio).length;
+          return n ? `${n} ${n === 1 ? 'producto' : 'productos'}` : '';
+        }
+      },
+      mounted() {
+        this.actualizados = new Set();
+        this.pedido.forEach(p => this.actualizar(p));
+      },
+      methods: {
+        fotoDe,
+        pesos: n => formatoPesos.format(n),
+        guardar() {
+          try {
+            localStorage.setItem(CLAVE, JSON.stringify({ productos: this.productos, cantidades: this.cantidades }));
+          } catch { this.avisar('No se pudo guardar en este navegador'); }
+        },
+        // Un cambio del usuario hace propio el pedido que vino por link.
+        cambio() {
+          if (this.deLink) {
+            this.deLink = false;
+            history.replaceState(null, '', location.pathname);
+          }
+          this.guardar();
+        },
+        avisar(texto) {
+          clearTimeout(avisoTimer);
+          this.aviso = texto;
+          avisoTimer = setTimeout(() => { this.aviso = ''; }, 2500);
+        },
+        // Dos toques para lo que borra: devuelve true recién en el segundo.
+        confirmar(que) {
+          clearTimeout(armadoTimer);
+          if (this.armado === que) { this.armado = ''; return true; }
+          this.armado = que;
+          armadoTimer = setTimeout(() => { this.armado = ''; }, 5000);
+          return false;
+        },
+        // Trae nombre y precio al día, una vez por visita y solo de lo que está en el pedido.
+        async actualizar(p) {
+          if (this.actualizados.has(p.id)) return;
+          this.actualizados.add(p.id);
+          delete this.problemas[p.id];
+          try {
+            const nuevo = await consultar(p.id);
+            if (!nuevo) { this.problemas[p.id] = 'Ya no está en el catálogo de COTO'; return; }
+            if (nuevo.porPeso) this.problemas[p.id] = 'Se vende por peso: agregalo a mano en COTO';
+            Object.assign(p, { nombre: nuevo.nombre, cat: nuevo.cat, precio: nuevo.precio });
+            if (!this.deLink) this.guardar();
+          } catch {
+            this.actualizados.delete(p.id);
+            this.problemas[p.id] = 'No se pudo consultar el precio';
+          }
+        },
+        alternar(p) { this.cambiarCantidad(p, this.cantidades[p.id] ? 0 : 1); },
+        cambiarCantidad(p, valor) {
+          const n = cantidadValida(valor);
+          if (n) { this.cantidades[p.id] = n; this.actualizar(p); }
+          else delete this.cantidades[p.id];
+          this.cambio();
+        },
+        alternarFav(p) { p.fav = !p.fav; this.cambio(); },
+        borrar(p) {
+          if (!this.confirmar(p.id)) return;
+          this.productos = this.productos.filter(x => x.id !== p.id);
+          delete this.cantidades[p.id];
+          if (!this.categorias.includes(this.categoria)) this.categoria = '';
+          this.cambio();
+        },
+        vaciar() {
+          if (!this.confirmar('vaciar')) return;
+          this.cantidades = {};
+          this.cambio();
+        },
+        async agregarProducto() {
+          this.errorLink = '';
+          const id = codigoDe(this.link);
+          if (!id) { this.errorLink = 'No encontré el código del producto. Pegá el link de su página en COTO.'; return; }
+          const existente = this.productos.find(p => p.id === id);
+          if (existente) {
+            if (!this.cantidades[id]) this.cambiarCantidad(existente, 1);
+            this.link = '';
+            this.avisar('Ya estaba en tu lista: quedó en el pedido');
+            return;
+          }
+          this.buscando = true;
+          try {
+            const nuevo = await consultar(id);
+            if (!nuevo) this.errorLink = 'COTO no tiene un producto con ese código.';
+            else if (nuevo.porPeso) this.errorLink = `${nuevo.nombre} se vende por peso: agregalo a mano en COTO.`;
+            else {
+              const { porPeso, ...p } = nuevo;
+              this.productos.unshift({ ...p, fav: false });
+              this.actualizados.add(id);
+              this.cantidades[id] = 1;
+              this.link = '';
+              this.cambio();
+              this.avisar('Agregado a tu lista y al pedido');
+            }
+          } catch {
+            this.errorLink = 'No se pudo consultar a COTO. Probá de nuevo en un rato.';
+          } finally {
+            this.buscando = false;
+          }
+        },
+        guardarArchivo() {
+          const url = URL.createObjectURL(new Blob([catalogoATexto(this.productos)], { type: 'application/json' }));
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'coto-catalogo.json';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        },
+        async cargarArchivo(evento) {
+          const archivo = evento.target.files[0];
+          this.errorArchivo = '';
+          if (!archivo) return;
+          let nuevos = [];
+          try { nuevos = normalizarEstado(JSON.parse(await archivo.text()))?.productos || []; } catch { /* no es JSON */ }
+          evento.target.value = ''; // permite volver a elegir el mismo archivo
+          if (!nuevos.length) { this.errorArchivo = 'Ese archivo no tiene un catálogo de esta herramienta.'; return; }
+          const antes = this.productos.length;
+          this.productos = sumarCatalogo(this.productos, nuevos);
+          this.cambio();
+          this.avisar(`Catálogo cargado: ${nuevos.length} en el archivo, ${this.productos.length - antes} nuevos`);
+        },
+        textoPedido() {
+          return JSON.stringify({ coto: this.pedido.map(p => [p.id, this.cantidades[p.id], p.nombre]) });
+        },
+        scriptConsola() { return `(${cargarEnCoto})(${JSON.stringify(this.textoPedido())});`; },
+        async copiar(texto, mensaje) {
+          this.copiaManual = '';
+          try {
+            await navigator.clipboard.writeText(texto);
+            this.avisar(mensaje);
+            return true;
+          } catch {
+            this.copiaManual = texto;
+            return false;
+          }
+        },
+        async copiarYAbrir() {
+          if (await this.copiar(this.textoPedido(), 'Pedido copiado')) window.open('https://www.coto.com.ar/', '_blank', 'noopener');
+        },
+        compartir() {
+          this.copiar(`${location.origin === 'null' ? 'file://' : location.origin}${location.pathname}?pedido=${escribirPedido(this.cantidades)}`, 'Link copiado');
+        },
+        reiniciar() {
+          if (!this.confirmar('reset')) return;
+          try { localStorage.removeItem(CLAVE); } catch { /* modo privado */ }
+          history.replaceState(null, '', location.pathname);
+          this.actualizados.clear();
+          Object.assign(this, { productos: [], cantidades: {}, deLink: false, filtro: '', categoria: '', link: '', errorLink: '', errorArchivo: '', problemas: {}, copiaManual: '' });
+        },
+        cambiarTema() {
+          this.oscuro = !this.oscuro;
+          const tema = this.oscuro ? 'dark' : 'light';
+          document.documentElement.setAttribute('data-bs-theme', tema);
+          try { localStorage.setItem('theme', tema); } catch { /* modo privado */ }
+        }
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>

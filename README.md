@@ -93,6 +93,7 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`escaner-pdf`](./escaner-pdf) | 📄 Escáner a PDF: fotos de cada hoja compiladas en un PDF A4 para compartir. |
 | [`papeles`](./papeles) | 📐 Papeles: tamaños de papel ISO (series A, B y C) a escala, con píxeles, peso y sobres. |
 | [`estructuras`](./estructuras) | 🧱 Estructuras: dibujá arreglos, matrices, pilas, colas, listas, árboles y grafos para tus clases, con salida a SVG, PNG, PPTX o Excalidraw. |
+| [`notas`](./notas) | 📝 Notas: calificá cada consigna de un examen y obtené la nota, con puntajes, escala y conversión configurables. |
 | [`localhostificalo`](./localhostificalo) | 🏠 Localhostificalo: convertí una URL online en su versión local para depurar tus apps. |
 | [`teclado`](./teclado) | ⌨️ Teclado: detectá la distribución de tu teclado y probá que todas las teclas respondan. |
 | [`mouse`](./mouse) | 🖱️ Mouse: testeá clicks, CPS, reacción, movimiento, rueda y sensibilidad efectiva. |

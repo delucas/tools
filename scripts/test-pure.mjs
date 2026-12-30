@@ -22,6 +22,100 @@ const RAIZ_PATH = fileURLToPath(RAIZ);
 const plano = (valor) => JSON.parse(JSON.stringify(valor));
 
 const CASOS = {
+  notas: {
+    exportar: ['examenInicial', 'curvaDe', 'frecuencias', 'ordenarRefs', 'colorDe', 'repartir', 'errorDe', 'aNota', 'referenciasDe', 'calificar', 'normalizarEstado', 'tablaTexto'],
+    pruebas: (t) => {
+      const puntos = (...ps) => t.repartir(ps.map(p => ({ puntos: p })));
+      const marcar = (ex, siglas) => Object.fromEntries(siglas.map((s, i) => [ex.consignas[i].id, ex.escala.find(e => e.sigla === s)?.id]));
+      return [
+        ['repartir: parejo, con especiales y sumas imposibles', () => {
+          assert.deepEqual(plano(puntos(null, '', null, null)), { puntos: [25, 25, 25, 25] });
+          assert.deepEqual(plano(puntos(40, null, null)), { puntos: [40, 30, 30] });
+          assert.deepEqual(plano(puntos(33.3, 33.3, 33.4)), { puntos: [33.3, 33.3, 33.4] });
+          assert.match(puntos(50, 40).error, /faltan 10 /);
+          assert.match(puntos(70, 40, null).error, /sobran 10 /);
+          assert.match(puntos(60, 40, null).error, /no queda nada/);
+          assert.match(puntos(-5, null).error, /0 a 100/);
+        }],
+        ['aNota: referencias exactas, intermedias y redondeos', () => {
+          const refs = t.referenciasDe(t.examenInicial());
+          const n = (p, r = 'centesimos') => t.aNota(p, refs, r);
+          assert.deepEqual([0, 30, 60, 70, 80, 90, 100].map(p => n(p)), [1, 2.5, 4, 5.5, 7, 8.5, 10]);
+          assert.equal(n(59.9999999999), 4);
+          assert.deepEqual([n(55), n(55, 'medio'), n(55, 'entero'), n(55, 'abajo')], [3.75, 4, 4, 3]);
+          assert.equal(n(60 - 1e-12, 'abajo'), 4);
+        }],
+        ['calificar: suma ponderada, faltantes y modo directo', () => {
+          const ex = t.examenInicial();
+          ex.consignas[0].puntos = 40; // las otras cuatro valen 15
+          const r = t.calificar(ex, marcar(ex, ['B', 'B-', 'R', 'R-', 'M']));
+          assert.deepEqual(plano(r), { obtenidos: [40, 11.25, 7.5, 3.75, 0], pct: 62.5, nota: 4.38, faltan: 0 });
+          assert.equal(t.calificar(ex, marcar(ex, ['B', 'N/C'])).faltan, 3);
+          ex.modo = 'directa';
+          assert.equal(t.calificar(ex, marcar(ex, ['B', 'B-', 'R', 'R-', 'M'])).nota, 62.5);
+          const tres = t.examenInicial(); tres.consignas.length = 3;
+          assert.equal(t.calificar(tres, marcar(tres, ['B', 'B', 'B'])).nota, 10);
+        }],
+        ['salto: menos de 4 es 2, salvo en escala lineal', () => {
+          const ex = t.examenInicial();
+          const nota = (...s) => t.calificar(ex, marcar(ex, s)).nota;
+          const curva = () => plano(t.curvaDe(ex).map(r => [r.pct, r.nota]));
+          assert.deepEqual([nota('M', 'M', 'M', 'M', 'M'), nota('B', 'B', 'R', 'R-', 'M'), nota('B', 'B', 'B', 'M', 'M'), nota('B', 'B', 'B', 'R-', 'M')], [2, 2, 4, 4.75]);
+          assert.deepEqual(curva(), [[0, 2], [60, 2], [60, 4], [80, 7], [100, 10]]);
+          ex.referencias[2].pct = 50; ex.referencias[2].nota = 4; ex.referencias.push({ pct: 60, nota: 4 });
+          assert.deepEqual(curva(), [[0, 2], [50, 2], [50, 4], [60, 4], [80, 7], [100, 10]]);
+          ex.referencias = [{ pct: 0, nota: 1 }, { pct: 100, nota: 3 }]; assert.match(t.errorDe(ex), /nadie llega a 4/);
+          ex.salto = false; assert.equal(t.errorDe(ex), ''); assert.equal(nota('B', 'B', 'B', 'B', 'B'), 3);
+          assert.equal(t.normalizarEstado({ examen: plano(ex) }).examen.salto, false);
+          delete ex.salto; assert.equal(t.normalizarEstado({ examen: plano(ex) }).examen.salto, true);
+          ex.salto = true; ex.modo = 'directa'; assert.equal(nota('R', 'M', 'M', 'M', 'M'), 10);
+        }],
+        ['nota mínima: 2 por convención, configurable y con guardados viejos', () => {
+          const ex = t.examenInicial(); ex.salto = false;
+          const nota = (...s) => t.calificar(ex, marcar(ex, s)).nota;
+          const curva = () => plano(t.curvaDe(ex).map(r => [r.pct, r.nota]));
+          assert.deepEqual([nota('M', 'M', 'M', 'M', 'M'), nota('B-', 'M', 'M', 'M', 'M'), nota('B', 'R-', 'M', 'M', 'M')], [2, 2, 2.25]);
+          assert.deepEqual(curva(), [[0, 2], [20, 2], [60, 4], [80, 7], [100, 10]]);
+          ex.minima = 11; assert.match(t.errorDe(ex), /mínima/);
+          ex.minima = 10; assert.equal(t.errorDe(ex), ''); assert.deepEqual(curva(), [[0, 10], [100, 10]]);
+          ex.minima = ''; assert.equal(nota('M', 'M', 'M', 'M', 'M'), 1); assert.deepEqual(curva()[0], [0, 1]);
+          assert.equal(t.normalizarEstado({ examen: plano(ex) }).examen.minima, '');
+          delete ex.minima; assert.equal(t.normalizarEstado({ examen: plano(ex) }).examen.minima, 2);
+          ex.minima = 2; ex.modo = 'directa'; assert.equal(nota('M', 'M', 'M', 'M', 'M'), 0);
+        }],
+        ['frecuencias: bordes, escala larga y redondeo que pasa el máximo', () => {
+          const f = (...a) => { const r = t.frecuencias(...a); return [r.ancho, r.tramos.map(x => x.desde).join(' '), r.tramos.map(x => x.n).join('')]; };
+          assert.deepEqual(plano(f([4, 4.99, 5, 1, 10], 1, 10)), [1, '1 2 3 4 5 6 7 8 9 10', '1002100001']);
+          assert.deepEqual(plano(f([49.99, 50, 100], 0, 100)), [10, '0 10 20 30 40 50 60 70 80 90 100', '00001100001']);
+          assert.deepEqual(plano(f([10], 0, 9.5)), [1, '0 1 2 3 4 5 6 7 8 9 10', '00000000001']);
+        }],
+        ['ordenarRefs: extremos fijos y vacías al final', () => {
+          assert.deepEqual(plano(t.ordenarRefs([0, 100, '', 80, 9, '', 60].map(pct => ({ pct }))).map(r => r.pct)), [0, 100, 9, 60, 80, '', '']);
+        }],
+        ['colorDe: escala inicial y siglas propias', () => {
+          assert.deepEqual(plano(t.examenInicial().escala.map(t.colorDe)), ['verde', 'verde-claro', 'amarillo', 'naranja-claro', 'rojo', 'blanco']);
+          assert.deepEqual([t.colorDe({ sigla: 'nc', pct: 0 }), t.colorDe({ sigla: 'MB', pct: 90 }), t.colorDe({ sigla: 'x', pct: 10 })], ['blanco', 'verde-claro', 'naranja-claro']);
+        }],
+        ['errorDe: referencias repetidas, decrecientes o incompletas', () => {
+          const con = (pct, nota) => { const ex = t.examenInicial(); ex.referencias.push({ pct, nota }); return t.errorDe(ex); };
+          assert.equal(t.errorDe(t.examenInicial()), '');
+          assert.match(con(60, 5), /dos referencias/);
+          assert.match(con(70, 3), /es menor/);
+          assert.match(con('', 5), /necesita/);
+        }],
+        ['normalizarEstado y tablaTexto', () => {
+          assert.equal(t.normalizarEstado({ examen: {} }), null);
+          assert.equal(t.normalizarEstado(null), null);
+          const e = t.normalizarEstado({ examen: t.examenInicial() });
+          assert.deepEqual(plano(t.normalizarEstado(plano(e))), plano(e));
+          e.examen.consignas.length = 2;
+          const ana = { nombre: 'Ana\tP', marcas: marcar(e.examen, ['B', 'B-']) };
+          assert.equal(t.tablaTexto(e.examen, [ana, { nombre: '', marcas: {} }]),
+            'Estudiante\tConsigna 1\tConsigna 2\t%\tNota\nAna P\tB\tB-\t87,5\t8,13\nEstudiante 2\t\t\t\t');
+        }],
+      ];
+    },
+  },
   auriculares: {
     exportar: ['posAFrec', 'frecAPos', 'textoFrec', 'zonaDe', 'aDb', 'resumirOnda', 'diagnosticar'],
     pruebas: (t) => [

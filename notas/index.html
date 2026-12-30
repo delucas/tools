@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%93%9D%3C/text%3E%3C/svg%3E">
+  <title>Notas</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <style>
+    [v-cloak] { display: none; }
+    p.signature { font-size: 0.8em; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+    .numero { width: 6rem; min-width: 0; flex: none; }
+    .drag-handle { cursor: grab; touch-action: none; user-select: none; }
+    .sortable-ghost { opacity: 0.45; }
+    /* Sin elegir: solo el borde de color. Elegida: relleno y anillo, para no depender solo del color. */
+    .marca { min-width: 2.6rem; --bs-btn-color: var(--bs-body-color); --bs-btn-border-color: var(--fondo); --bs-btn-border-width: 2px;
+      --bs-btn-hover-color: var(--texto); --bs-btn-hover-bg: var(--fondo); --bs-btn-hover-border-color: var(--fondo);
+      --bs-btn-active-color: var(--texto); --bs-btn-active-bg: var(--fondo); --bs-btn-active-border-color: var(--fondo); }
+    .btn-check:checked + .marca { font-weight: 700; box-shadow: 0 0 0 2px var(--bs-body-color); }
+    .btn-check:focus-visible + .marca { outline: 3px solid var(--bs-primary); outline-offset: 3px; }
+    .muestra { width: 1.25rem; height: 1.25rem; flex: none; border-radius: 50%; background: var(--fondo); border: 1px solid var(--bs-secondary-color); }
+    .cal-verde { --fondo: #198754; --texto: #fff; }
+    .cal-verde-claro { --fondo: #a3cfbb; --texto: #000; }
+    .cal-amarillo { --fondo: #ffc107; --texto: #000; }
+    .cal-naranja-claro { --fondo: #fecba1; --texto: #000; }
+    .cal-rojo { --fondo: #dc3545; --texto: #fff; }
+    .cal-blanco { --fondo: #fff; --texto: #000; }
+    [data-bs-theme="light"] .marca.cal-blanco { --bs-btn-border-color: var(--bs-border-color); --bs-btn-hover-border-color: var(--bs-border-color); --bs-btn-active-border-color: var(--bs-border-color); }
+    .curva { width: 100%; height: auto; }
+    .curva text { fill: var(--bs-secondary-color); font-size: 10px; }
+    .curva .guia { stroke: var(--bs-border-color); stroke-width: 1; }
+    .curva .linea { stroke: var(--bs-primary); stroke-width: 2; fill: none; }
+    .curva .barra { fill: var(--bs-primary); }
+    .curva .cantidad { fill: var(--bs-body-color); }
+    .curva .otro { fill: var(--bs-secondary-color); opacity: .6; }
+    .curva .actual { fill: var(--bs-danger); }
+  </style>
+</head>
+<body>
+  <main class="container py-4" id="app" v-cloak>
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">📝 Notas</h1>
+        <p class="text-body-secondary mb-0">Calificá cada consigna y obtené la nota del examen.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-outline-secondary btn-sm" type="button" title="Copia un link con el examen, sin los estudiantes" @click="compartir">🔗 Compartir</button>
+        <button class="btn btn-sm" type="button" :class="armado === 'reset' ? 'btn-danger' : 'btn-outline-secondary'" @click="confirmar('reset', reiniciar)">{{ armado === 'reset' ? '¿Seguro? Tocá de nuevo' : '🗑️ Reiniciar' }}</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button" aria-label="Cambiar tema">🌙</button>
+      </div>
+    </div>
+
+    <div v-if="aviso" class="alert alert-success py-2 alert-flotante" role="status">{{ aviso }}</div>
+
+    <div v-if="desdeUrl" class="alert alert-info py-2" role="note">
+      Este examen vino en un link: nada de lo que hagas se guarda y lo tuyo sigue intacto.
+      <button class="btn btn-sm ms-1" type="button" :class="armado === 'adoptar' ? 'btn-danger' : 'btn-outline-primary'" @click="adoptar">{{ armado === 'adoptar' ? 'Reemplaza tu examen y tus estudiantes. Tocá de nuevo' : 'Usar este examen' }}</button>
+    </div>
+
+    <div v-if="error" class="alert alert-warning py-2" role="alert">{{ error }}</div>
+
+    <ul class="nav nav-tabs mb-3">
+      <li v-for="(titulo, clave) in { calificar: '📝 Calificar', examen: '⚙️ Examen' }" :key="clave" class="nav-item">
+        <button class="nav-link" type="button" :class="{ active: solapa === clave }" :aria-current="solapa === clave ? 'true' : null" @click="solapa = clave">{{ titulo }}</button>
+      </li>
+    </ul>
+
+    <div v-show="solapa === 'calificar'">
+      <div class="row g-3">
+      <div class="col-12 col-lg-6">
+        <section class="card mb-3">
+          <div class="card-body">
+            <label for="estudiante" class="form-label">Estudiante</label>
+            <input id="estudiante" ref="nombre" class="form-control mb-3" type="text" maxlength="80" autocomplete="off" placeholder="Nombre (opcional)" v-model="estudiante.nombre">
+
+            <div v-for="(c, i) in examen.consignas" :key="c.id" class="mb-3" role="radiogroup" :aria-label="nombreDe(c, i)">
+              <div class="d-flex justify-content-between gap-2 mb-1">
+                <span class="text-break">{{ nombreDe(c, i) }}</span>
+                <span v-if="!error" class="text-body-secondary small text-nowrap">{{ resultado.obtenidos[i] === null ? '–' : num(resultado.obtenidos[i]) }} / {{ num(reparto.puntos[i]) }}</span>
+              </div>
+              <div class="d-flex flex-wrap gap-1">
+                <template v-for="e in examen.escala" :key="e.id">
+                  <input class="btn-check" type="radio" :id="`m-${c.id}-${e.id}`" :name="`m-${c.id}`" :value="e.id" v-model="estudiante.marcas[c.id]">
+                  <label class="btn btn-sm marca" :class="`cal-${colorDe(e)}`" :for="`m-${c.id}-${e.id}`" :title="`${num(e.pct)} %`">{{ e.sigla || '?' }}</label>
+                </template>
+              </div>
+            </div>
+
+            <div v-if="!error" class="border rounded p-3 text-center mb-3" id="resultado" aria-live="polite">
+              <div class="display-4" :class="{ 'text-body-tertiary': resultado.faltan }">{{ num(resultado.nota) }}</div>
+              <div class="text-body-secondary">{{ num(resultado.pct) }} % del examen</div>
+              <div v-if="resultado.faltan" class="small text-body-secondary">Provisoria: {{ resultado.faltan === 1 ? 'falta calificar 1 consigna' : `falta calificar ${resultado.faltan} consignas` }}.</div>
+            </div>
+
+            <button class="btn btn-primary" type="button" @click="siguiente">Siguiente estudiante →</button>
+          </div>
+        </section>
+      </div>
+      <div class="col-12 col-lg-6">
+        <section class="card mb-3">
+          <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <h2 class="h6 mb-0">Estudiantes</h2>
+              <div class="d-flex flex-wrap gap-2">
+                <button class="btn btn-outline-secondary btn-sm" type="button" :disabled="!!error" @click="copiarTabla">📋 Copiar para planilla</button>
+                <button class="btn btn-sm" type="button" :class="armado === 'vaciar' ? 'btn-danger' : 'btn-outline-danger'" @click="confirmar('vaciar', vaciar)">{{ armado === 'vaciar' ? '¿Seguro? Tocá de nuevo' : 'Borrar todos' }}</button>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-sm align-middle mb-0">
+                <thead><tr><th>Nombre</th><th class="text-end">%</th><th class="text-end">Nota</th><th></th></tr></thead>
+                <tbody>
+                  <tr v-for="(f, i) in filas" :key="f.e.id" :class="{ 'table-active': f.e.id === actual }">
+                    <td><button class="btn btn-link btn-sm p-0 text-start text-break" type="button" @click="actual = f.e.id">{{ f.e.nombre.trim() || `Estudiante ${i + 1}` }}</button></td>
+                    <template v-if="f.r && !f.r.faltan">
+                      <td class="text-end">{{ num(f.r.pct) }}</td>
+                      <td class="text-end fw-bold">{{ num(f.r.nota) }}</td>
+                    </template>
+                    <td v-else colspan="2" class="text-end text-body-secondary small">{{ f.r ? `faltan ${f.r.faltan}` : '–' }}</td>
+                    <td class="text-end"><button class="btn btn-sm" type="button" :class="armado === f.e.id ? 'btn-danger' : 'btn-outline-danger'" :aria-label="`Borrar a ${f.e.nombre.trim() || 'Estudiante ' + (i + 1)}`" @click="confirmar(f.e.id, () => borrarEstudiante(f.e.id))">{{ armado === f.e.id ? '¿Seguro?' : '✕' }}</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section v-if="histograma" class="card mb-3" id="histograma">
+          <div class="card-body">
+            <h2 class="h6">Distribución de notas</h2>
+            <svg class="curva" :view-box.camel="`0 0 ${histograma.W} ${histograma.H}`" role="img" :aria-label="`Estudiantes por nota. ${histograma.barras.filter(b => b.n).map(b => b.titulo).join('; ')}`">
+              <g v-for="b in histograma.barras">
+                <title>{{ b.titulo }}</title>
+                <rect :x="b.x" y="0" :width="b.w" :height="histograma.H" fill="transparent" />
+                <path v-if="b.n" class="barra" :d="b.d" />
+                <text v-if="b.n" class="cantidad" :x="b.cx" :y="b.y - 4" text-anchor="middle">{{ b.n }}</text>
+                <text :x="b.cx" :y="histograma.base + 14" text-anchor="middle">{{ num(b.desde) }}</text>
+              </g>
+              <line class="guia" x1="0" :x2="histograma.W" :y1="histograma.base" :y2="histograma.base" />
+            </svg>
+            <p class="small text-body-secondary mb-0">{{ histograma.ayuda }}</p>
+          </div>
+        </section>
+      </div>
+      </div>
+    </div>
+
+    <div v-show="solapa === 'examen'">
+      <div class="row g-3">
+      <div class="col-12 col-lg-6">
+        <section class="card mb-3">
+          <div class="card-body">
+            <h2 class="h6">Consignas</h2>
+            <p class="small text-body-secondary">Las que no tienen puntaje se reparten en partes iguales lo que falta para 100. Arrastrá <span aria-hidden="true">⠿</span> para ordenarlas.</p>
+            <div ref="consignas">
+            <div v-for="(c, i) in examen.consignas" :key="c.id" :data-id="c.id" class="d-flex align-items-center gap-2 mb-2">
+              <span class="drag-handle text-body-secondary" title="Arrastrar para ordenar" aria-label="Arrastrar para ordenar">⠿</span>
+              <input class="form-control" type="text" maxlength="80" :placeholder="`Consigna ${i + 1}`" :aria-label="`Nombre de la consigna ${i + 1}`" v-model="c.nombre" @focus="/^Consigna \d+$/.test(c.nombre) && $event.target.select()">
+              <input class="form-control numero" type="number" min="0" max="100" step="any" inputmode="decimal" :placeholder="reparto.puntos ? num(reparto.puntos[i]) : 'auto'" :aria-label="`Puntaje de la consigna ${i + 1}`" v-model.number="c.puntos">
+              <button class="btn" type="button" :class="armado === c.id ? 'btn-danger' : 'btn-outline-danger'" :disabled="examen.consignas.length === 1" :aria-label="`Quitar la consigna ${i + 1}`" @click="quitarConsigna(c)">{{ armado === c.id ? '¿Seguro?' : '✕' }}</button>
+            </div>
+            </div>
+            <button class="btn btn-outline-secondary btn-sm" type="button" @click="agregarConsigna">＋ Consigna</button>
+          </div>
+        </section>
+
+        <section class="card mb-3">
+          <div class="card-body">
+            <h2 class="h6">Calificaciones</h2>
+            <p class="small text-body-secondary">Qué parte del puntaje de la consigna da cada una. Arrastrá <span aria-hidden="true">⠿</span> para ordenarlas.</p>
+            <div ref="escala">
+            <div v-for="(e, i) in examen.escala" :key="e.id" :data-id="e.id" class="d-flex align-items-center gap-2 mb-2">
+              <span class="drag-handle text-body-secondary" title="Arrastrar para ordenar" aria-label="Arrastrar para ordenar">⠿</span>
+              <span class="muestra" :class="`cal-${colorDe(e)}`" aria-hidden="true"></span>
+              <input class="form-control numero flex-shrink-1" type="text" maxlength="6" :aria-label="`Sigla de la calificación ${i + 1}`" v-model="e.sigla">
+              <input class="form-control numero" type="number" min="0" max="100" step="any" inputmode="decimal" :aria-label="`Porcentaje de la calificación ${i + 1}`" v-model.number="e.pct">
+              <span>%</span>
+              <button class="btn" type="button" :class="armado === e.id ? 'btn-danger' : 'btn-outline-danger'" :disabled="examen.escala.length === 1" :aria-label="`Quitar la calificación ${i + 1}`" @click="quitarCalificacion(e)">{{ armado === e.id ? '¿Seguro?' : '✕' }}</button>
+            </div>
+            </div>
+            <button class="btn btn-outline-secondary btn-sm" type="button" @click="examen.escala.push({ id: nuevoId(), sigla: '', pct: '' })">＋ Calificación</button>
+          </div>
+        </section>
+      </div>
+      <div class="col-12 col-lg-6">
+        <section class="card mb-3">
+          <div class="card-body">
+            <h2 class="h6">Nota final</h2>
+            <label for="modo" class="form-label">Conversión</label>
+            <select id="modo" class="form-select mb-2" v-model="examen.modo">
+              <option value="referencias">Por referencias (p. ej. 60 % es un 4)</option>
+              <option value="directa">Igual al porcentaje</option>
+            </select>
+            <template v-if="examen.modo === 'referencias'">
+              <div class="d-flex flex-column">
+              <div v-for="(r, i) in examen.referencias" :key="r.id" class="d-flex align-items-center gap-2 mb-2" :class="{ 'order-last': i === 1 }" @focusout="alSalirDeReferencia" @keydown.enter="ordenarReferencias($event.target)">
+                <input class="form-control numero" type="number" min="0" max="100" step="any" inputmode="decimal" :disabled="i < 2" :aria-label="`Porcentaje de la referencia ${i + 1}`" v-model.number="r.pct">
+                <span class="text-nowrap">% →</span>
+                <input class="form-control numero" type="number" step="any" inputmode="decimal" :aria-label="`Nota de la referencia ${i + 1}`" v-model.number="r.nota">
+                <button v-if="i >= 2" class="btn btn-outline-danger" type="button" :aria-label="`Quitar la referencia ${i + 1}`" @click="examen.referencias.splice(i, 1)">✕</button>
+              </div>
+              </div>
+              <button class="btn btn-outline-secondary btn-sm mb-2" type="button" @click="examen.referencias.push({ id: nuevoId(), pct: '', nota: '' })">＋ Referencia</button>
+              <p class="small text-body-secondary">Se ordenan solas por porcentaje. Entre dos referencias, la nota sube en línea recta.</p>
+              <div class="form-check">
+                <input id="salto" class="form-check-input" type="checkbox" aria-describedby="salto-ayuda" v-model="examen.salto">
+                <label for="salto" class="form-check-label">Menos de 4 es un 2</label>
+              </div>
+              <p id="salto-ayuda" class="small text-body-secondary">{{ examen.salto ? 'Nadie saca 3: la nota salta de 2 a 4. Desactivalo para respetar la escala lineal.' : 'Escala lineal, sin salto: puede haber notas entre 2 y 4.' }}</p>
+              <template v-if="!examen.salto">
+              <label for="minima" class="form-label">Nota mínima</label>
+              <input id="minima" class="form-control numero" type="number" step="any" inputmode="decimal" placeholder="sin" aria-describedby="minima-ayuda" v-model.number="examen.minima">
+              <p id="minima-ayuda" class="small text-body-secondary mt-1">{{ examen.minima === '' ? 'Sin mínima: vale la nota calculada.' : `Cualquier nota menor a ${num(examen.minima)} es un ${num(examen.minima)}. Vacía, no hay mínima.` }}</p>
+              </template>
+            </template>
+            <label for="redondeo" class="form-label">Redondeo</label>
+            <select id="redondeo" class="form-select" v-model="examen.redondeo">
+              <option value="centesimos">Dos decimales</option>
+              <option value="medio">Al medio punto más cercano</option>
+              <option value="entero">Al entero más cercano</option>
+              <option value="abajo">Al entero, siempre para abajo</option>
+            </select>
+
+            <svg v-if="grafico" class="curva mt-3" :view-box.camel="`0 0 ${grafico.W} ${grafico.H}`" role="img" aria-label="Nota según el porcentaje obtenido, con cada estudiante como un punto">
+              <g v-for="(m, i) in grafico.marcas">
+                <line class="guia" :x1="m.x" :x2="m.x" :y1="m.y" :y2="grafico.base" /><line class="guia" :x1="grafico.izq" :x2="m.x" :y1="m.y" :y2="m.y" />
+                <text v-if="m.pct !== grafico.marcas[i - 1]?.pct" :x="m.x" :y="grafico.base + 14" text-anchor="middle">{{ num(m.pct) }}%</text>
+                <text :x="grafico.izq - 5" :y="m.y + 3" text-anchor="end">{{ num(m.nota) }}</text>
+              </g>
+              <polyline class="linea" :points="grafico.linea" />
+              <circle v-for="p in grafico.puntos" :class="p.actual ? 'actual' : 'otro'" :cx="p.x" :cy="p.y" :r="p.actual ? 5 : 3.5"><title>{{ p.titulo }}</title></circle>
+            </svg>
+            <p v-if="grafico?.puntos.length" id="leyenda" class="small text-body-secondary mb-0">
+              <template v-for="p in grafico.puntos.filter(p => p.actual)"><span class="text-danger" aria-hidden="true">●</span> {{ p.titulo }}<br></template>
+              <template v-if="grafico.puntos.some(p => !p.actual)"><span aria-hidden="true">●</span> Los demás estudiantes ya calificados</template>
+            </p>
+          </div>
+        </section>
+      </div>
+      </div>
+    </div>
+
+    <hr>
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.5.42/vue.global.prod.min.js"
+    integrity="sha512-PREsKi18CyKMgwXMJWtvkzinqjiN0znVfDovmVadp7pKiUpyNGtq7bD2fKElDBmdfH4DGJz8pmAdgihN8NZ8TQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"
+    integrity="sha512-csIng5zcB+XpulRUa+ev1zKo7zRNGpEaVfNB9On1no9KYTEY/rLGAEEpvgdw6nim1WdTuihZY1eqZ31K7/fZjw=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <script>
+    // __PURE_START__
+    const EPS = 1e-9;
+    const nuevoId = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+    const esNum = (v) => typeof v === 'number' && Number.isFinite(v);
+    const enRango = (v) => esNum(v) && v >= 0 && v <= 100;
+    const corto = (v) => String(Math.round(v * 100) / 100).replace('.', ',');
+
+    function examenInicial() {
+      const con = (o) => ({ id: nuevoId(), ...o });
+      return {
+        consignas: [1, 2, 3, 4, 5].map(n => con({ nombre: `Consigna ${n}`, puntos: null })),
+        escala: [['B', 100], ['B-', 75], ['R', 50], ['R-', 25], ['M', 0], ['N/C', 0]].map(([sigla, pct]) => con({ sigla, pct })),
+        modo: 'referencias',
+        // Las dos primeras son los extremos fijos (0 % y 100 %).
+        referencias: [[0, 1], [100, 10], [60, 4], [80, 7]].map(([pct, nota]) => con({ pct, nota })),
+        salto: true,
+        minima: 2,
+        redondeo: 'centesimos'
+      };
+    }
+
+    // El color sale del porcentaje, así sirve para cualquier escala. N/C va aparte: vale 0, pero no es una M.
+    function colorDe({ sigla, pct }) {
+      if (/^n\/?c$/i.test(sigla.trim())) return 'blanco';
+      if (pct >= 100) return 'verde';
+      if (pct >= 75) return 'verde-claro';
+      if (pct >= 50) return 'amarillo';
+      return pct > 0 ? 'naranja-claro' : 'rojo';
+    }
+
+    // Puntaje de cada consigna: las vacías se reparten lo que falta para 100.
+    function repartir(consignas) {
+      const fijas = consignas.map(c => c.puntos).filter(p => p !== null && p !== '');
+      if (!fijas.every(enRango)) return { error: 'Los puntajes van de 0 a 100.' };
+      const suma = fijas.reduce((a, b) => a + b, 0);
+      const libres = consignas.length - fijas.length;
+      if (suma > 100 + EPS) return { error: `Los puntajes suman ${corto(suma)}: sobran ${corto(suma - 100)} para llegar a 100.` };
+      if (!libres && suma < 100 - EPS) return { error: `Los puntajes suman ${corto(suma)}: faltan ${corto(100 - suma)} para llegar a 100.` };
+      if (libres && suma > 100 - EPS) return { error: 'Los puntajes ya suman 100: no queda nada para las consignas sin puntaje.' };
+      return { puntos: consignas.map(c => c.puntos === null || c.puntos === '' ? (100 - suma) / libres : c.puntos) };
+    }
+
+    // Los extremos quedan en los dos primeros lugares; el resto va por porcentaje, con las vacías al final.
+    function ordenarRefs([cero, cien, ...resto]) {
+      const peso = (r) => esNum(r.pct) ? r.pct : Infinity;
+      return [cero, cien, ...resto.sort((a, b) => peso(a) === peso(b) ? 0 : peso(a) - peso(b))];
+    }
+
+    function referenciasDe(examen) {
+      if (examen.modo === 'directa') return [{ pct: 0, nota: 0 }, { pct: 100, nota: 100 }];
+      return [...examen.referencias].sort((a, b) => a.pct - b.pct);
+    }
+
+    // Notas bajas: con salto, lo que no llega a 4 es un 2; sin salto, rige la mínima. No corren si la nota es el porcentaje.
+    function bajasDe(examen) {
+      if (examen.modo === 'directa') return { umbral: -Infinity, piso: -Infinity };
+      if (examen.salto) return { umbral: 4, piso: 2 };
+      const m = esNum(examen.minima) ? examen.minima : -Infinity;
+      return { umbral: m, piso: m };
+    }
+
+    // Referencias con el piso aplicado: un tramo plano hasta donde la recta llega al umbral, y ahí el salto si lo hay.
+    function curvaDe(examen) {
+      const refs = referenciasDe(examen), { umbral, piso } = bajasDe(examen);
+      if (refs[0].nota >= umbral) return refs;
+      const i = refs.findIndex(r => r.nota >= umbral);
+      const [a, b] = [refs[i - 1], refs[i]];
+      const pct = a.pct + (umbral - a.nota) / (b.nota - a.nota) * (b.pct - a.pct);
+      return [{ pct: 0, nota: piso }, { pct, nota: piso }, ...(umbral > piso ? [{ pct, nota: umbral }] : []), ...refs.slice(i).filter(r => r.pct > pct + EPS)];
+    }
+
+    function errorDe(examen) {
+      const { error } = repartir(examen.consignas);
+      if (error) return error;
+      if (!examen.escala.every(e => enRango(e.pct))) return 'Cada calificación necesita un porcentaje de 0 a 100.';
+      if (examen.modo === 'directa') return '';
+      if (!examen.referencias.every(r => enRango(r.pct) && esNum(r.nota))) return 'Cada referencia necesita un porcentaje de 0 a 100 y una nota.';
+      const refs = referenciasDe(examen);
+      for (let i = 1; i < refs.length; i++) {
+        if (refs[i].pct === refs[i - 1].pct) return `Hay dos referencias para el ${corto(refs[i].pct)} %.`;
+        if (refs[i].nota < refs[i - 1].nota) return `Con ${corto(refs[i].pct)} % la nota (${corto(refs[i].nota)}) es menor que con ${corto(refs[i - 1].pct)} % (${corto(refs[i - 1].nota)}).`;
+      }
+      if (examen.salto && refs.at(-1).nota < 4) return `Con ${corto(refs.at(-1).nota)} como nota del 100 %, nadie llega a 4: desactivá "Menos de 4 es un 2".`;
+      if (bajasDe(examen).umbral > refs.at(-1).nota) return `La nota mínima (${corto(examen.minima)}) es mayor que la del 100 % (${corto(refs.at(-1).nota)}).`;
+      return '';
+    }
+
+    function redondear(nota, modo) {
+      if (modo === 'abajo') return Math.floor(nota + EPS);
+      const pasos = { centesimos: 100, medio: 2, entero: 1 }[modo];
+      return Math.round(nota * pasos + EPS) / pasos;
+    }
+
+    // Interpolación lineal entre las dos referencias que encierran al porcentaje.
+    function aNota(pct, refs, redondeo) {
+      const i = Math.max(1, refs.findIndex(r => pct <= r.pct + EPS));
+      const [a, b] = [refs[i - 1], refs[i]];
+      return redondear(a.nota + (pct - a.pct) / (b.pct - a.pct) * (b.nota - a.nota), redondeo);
+    }
+
+    // Supone un examen sin errores (errorDe vacío). Sin calificar cuenta como 0 y suma en `faltan`.
+    function calificar(examen, marcas) {
+      const { puntos } = repartir(examen.consignas);
+      const obtenidos = examen.consignas.map((c, i) => {
+        const e = examen.escala.find(x => x.id === marcas[c.id]);
+        return e ? puntos[i] * e.pct / 100 : null;
+      });
+      const pct = Math.min(100, obtenidos.reduce((a, b) => a + (b ?? 0), 0));
+      const nota = aNota(pct, referenciasDe(examen), examen.redondeo), { umbral, piso } = bajasDe(examen);
+      return { obtenidos, pct, nota: nota < umbral ? piso : nota, faltan: obtenidos.filter(o => o === null).length };
+    }
+
+    // Cuenta notas por tramo entero (4 = 4,00 a 4,99). Si la escala es larga (0 a 100), los tramos son de 10.
+    function frecuencias(notas, min, max) {
+      const rango = Math.max(max, ...notas) - min;
+      const ancho = rango > 20 ? 10 ** Math.ceil(Math.log10(rango / 20)) : 1;
+      const tramo = (n) => Math.floor(n / ancho);
+      const primero = tramo(Math.min(min, ...notas)), ultimo = tramo(Math.max(max, ...notas));
+      const tramos = Array.from({ length: ultimo - primero + 1 }, (_, i) => ({ desde: (primero + i) * ancho, n: 0 }));
+      notas.forEach(n => { tramos[tramo(n) - primero].n++; });
+      return { ancho, tramos };
+    }
+
+    function normalizarExamen(x) {
+      if (!x || ![x.consignas, x.escala, x.referencias].every(Array.isArray)) return null;
+      const texto = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+      const id = (o) => typeof o.id === 'string' && o.id ? o.id : nuevoId();
+      const n = (v) => esNum(v) ? v : '';
+      const objetos = (l) => l.filter(o => o && typeof o === 'object');
+      const base = {
+        consignas: objetos(x.consignas).map((c, i) => ({ id: id(c), nombre: texto(c.nombre, 80).trim() || `Consigna ${i + 1}`, puntos: esNum(c.puntos) ? c.puntos : null })),
+        escala: objetos(x.escala).map(e => ({ id: id(e), sigla: texto(e.sigla, 6), pct: n(e.pct) })),
+        modo: x.modo === 'directa' ? 'directa' : 'referencias',
+        referencias: objetos(x.referencias).map(r => ({ id: id(r), pct: n(r.pct), nota: n(r.nota) })),
+        // Los guardados de antes no tienen salto ni mínima: toman la convención. '' es sin mínima, a propósito.
+        salto: x.salto !== false,
+        minima: x.minima === undefined ? 2 : n(x.minima),
+        redondeo: ['centesimos', 'medio', 'entero', 'abajo'].includes(x.redondeo) ? x.redondeo : 'centesimos'
+      };
+      const [cero, cien] = base.referencias;
+      return base.consignas.length && base.escala.length && cero?.pct === 0 && cien?.pct === 100
+        ? { ...base, referencias: ordenarRefs(base.referencias) } : null;
+    }
+
+    function normalizarEstado(x) {
+      const examen = normalizarExamen(x?.examen);
+      if (!examen) return null;
+      const estudiantes = (Array.isArray(x.estudiantes) ? x.estudiantes : []).filter(e => e && typeof e === 'object').map(e => ({
+        id: typeof e.id === 'string' && e.id ? e.id : nuevoId(),
+        nombre: typeof e.nombre === 'string' ? e.nombre.slice(0, 80) : '',
+        marcas: Object.fromEntries(Object.entries(e.marcas || {}).filter(([, v]) => typeof v === 'string'))
+      }));
+      if (!estudiantes.length) estudiantes.push(estudianteNuevo());
+      return { examen, estudiantes, actual: estudiantes.some(e => e.id === x.actual) ? x.actual : estudiantes[0].id };
+    }
+
+    function estudianteNuevo() {
+      return { id: nuevoId(), nombre: '', marcas: {} };
+    }
+
+    // Separada por tabs y con coma decimal, para pegar en una planilla en español.
+    function tablaTexto(examen, estudiantes) {
+      const limpio = (t) => t.replace(/\s+/g, ' ').trim();
+      const filas = [['Estudiante', ...examen.consignas.map((c, i) => limpio(c.nombre) || `Consigna ${i + 1}`), '%', 'Nota']];
+      estudiantes.forEach((e, i) => {
+        const r = calificar(examen, e.marcas);
+        const siglas = examen.consignas.map(c => limpio(examen.escala.find(x => x.id === e.marcas[c.id])?.sigla ?? ''));
+        filas.push([limpio(e.nombre) || `Estudiante ${i + 1}`, ...siglas, ...(r.faltan ? ['', ''] : [corto(r.pct), corto(r.nota)])]);
+      });
+      return filas.map(f => f.join('\t')).join('\n');
+    }
+    // __PURE_END__
+
+    const CLAVE = 'notas';
+    let avisoTimer, armadoTimer;
+
+    function leer(texto) {
+      try { return JSON.parse(texto); } catch { return null; }
+    }
+    function guardado() {
+      try { return normalizarEstado(leer(localStorage.getItem(CLAVE))); } catch { return null; }
+    }
+    function estadoInicial() {
+      return normalizarEstado({ examen: examenInicial() });
+    }
+
+    const app = Vue.createApp({
+      data() {
+        const examen = normalizarExamen(leer(new URLSearchParams(window.location.search).get('examen')));
+        const estado = examen ? normalizarEstado({ examen }) : (guardado() ?? estadoInicial());
+        return { ...estado, desdeUrl: !!examen, aviso: '', armado: '', solapa: 'calificar' };
+      },
+      computed: {
+        estudiante() { return this.estudiantes.find(e => e.id === this.actual) ?? this.estudiantes[0]; },
+        reparto() { return repartir(this.examen.consignas); },
+        error() { return errorDe(this.examen); },
+        filas() { return this.estudiantes.map(e => ({ e, r: this.error ? null : calificar(this.examen, e.marcas) })); },
+        resultado() { return this.filas.find(f => f.e === this.estudiante)?.r; },
+        histograma() {
+          const notas = this.filas.filter(f => f.r && !f.r.faltan).map(f => f.r.nota);
+          if (!notas.length) return null;
+          const refs = curvaDe(this.examen);
+          const { ancho, tramos } = frecuencias(notas, refs[0].nota, refs.at(-1).nota);
+          const W = 340, H = 150, base = H - 20, paso = W / tramos.length, w = Math.min(paso - 2, 32);
+          const tope = Math.max(...tramos.map(t => t.n));
+          const rango = (t) => `${this.num(t.desde)},00 a ${this.num(t.desde + ancho - 1)},99`;
+          const faltan = this.filas.length - notas.length;
+          return {
+            W, H, base,
+            barras: tramos.map((t, i) => {
+              const cx = (i + 0.5) * paso, x = cx - w / 2, y = base - t.n / tope * (base - 16), r = Math.min(4, w / 2);
+              return {
+                ...t, cx, x, y, w,
+                d: `M${x},${base}V${y + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${base}Z`,
+                titulo: `${rango(t)}: ${t.n} ${t.n === 1 ? 'estudiante' : 'estudiantes'}`
+              };
+            }),
+            ayuda: `Cantidad de estudiantes por nota: ${this.num((tramos[2] ?? tramos[0]).desde)} va de ${rango(tramos[2] ?? tramos[0])}.`
+              + (faltan ? ` No ${faltan === 1 ? 'cuenta 1 estudiante' : `cuentan ${faltan} estudiantes`} sin terminar de calificar.` : '')
+          };
+        },
+        grafico() {
+          if (this.error) return null;
+          const refs = curvaDe(this.examen);
+          const W = 340, H = 200, izq = 34, base = H - 22;
+          const min = Math.min(0, refs[0].nota), max = Math.max(refs.at(-1).nota, min + 1);
+          const x = (p) => izq + p / 100 * (W - izq - 20);
+          const y = (n) => base - (n - min) / (max - min) * (base - 10);
+          return {
+            W, H, izq, base,
+            marcas: refs.map(r => ({ ...r, x: x(r.pct), y: y(r.nota) })),
+            linea: refs.map(r => `${x(r.pct)},${y(r.nota)}`).join(' '),
+            // El estudiante actual va último para que quede encima.
+            puntos: this.filas.filter(f => !f.r.faltan || (f.e === this.estudiante && f.r.faltan < this.examen.consignas.length))
+              .map(f => ({ x: x(f.r.pct), y: y(f.r.nota), actual: f.e === this.estudiante, titulo: `${f.e.nombre.trim() || `Estudiante ${this.estudiantes.indexOf(f.e) + 1}`}: ${this.num(f.r.pct)} % → ${this.num(f.r.nota)}${f.r.faltan ? ' (provisoria)' : ''}` }))
+              .sort((a, b) => a.actual - b.actual)
+          };
+        }
+      },
+      watch: {
+        examen: { deep: true, handler: 'guardar' },
+        estudiantes: { deep: true, handler: 'guardar' },
+        actual: 'guardar'
+      },
+      mounted() {
+        if (!window.Sortable) return;
+        for (const lista of ['consignas', 'escala']) {
+          new Sortable(this.$refs[lista], {
+            animation: 150,
+            draggable: '[data-id]',
+            handle: '.drag-handle',
+            ghostClass: 'sortable-ghost',
+            onEnd: () => {
+              const orden = [...this.$refs[lista].querySelectorAll('[data-id]')].map(n => n.dataset.id);
+              this.examen[lista] = [...this.examen[lista]].sort((a, b) => orden.indexOf(a.id) - orden.indexOf(b.id));
+            }
+          });
+        }
+      },
+      methods: {
+        nuevoId,
+        colorDe,
+        num: corto,
+        nombreDe(c, i) { return c.nombre.trim() || `Consigna ${i + 1}`; },
+        guardar() {
+          if (this.desdeUrl) return;
+          try {
+            localStorage.setItem(CLAVE, JSON.stringify({ examen: this.examen, estudiantes: this.estudiantes, actual: this.actual }));
+          } catch { this.avisar('No se pudo guardar en este navegador.'); }
+        },
+        avisar(texto) {
+          this.aviso = texto;
+          clearTimeout(avisoTimer);
+          avisoTimer = setTimeout(() => { this.aviso = ''; }, 2500);
+        },
+        // Dos toques: el primero arma, el segundo ejecuta. Se desarma a los 5 s.
+        confirmar(clave, accion) {
+          clearTimeout(armadoTimer);
+          if (this.armado === clave) { this.armado = ''; accion(); return; }
+          this.armado = clave;
+          armadoTimer = setTimeout(() => { this.armado = ''; }, 5000);
+        },
+        // Al salir de la fila y no en cada tecla: si no, saltaría de lugar mientras se escribe.
+        alSalirDeReferencia(ev) {
+          if (!ev.currentTarget.contains(ev.relatedTarget)) this.ordenarReferencias(ev.relatedTarget);
+        },
+        // Mover la fila puede quitarle el foco al campo: se le devuelve.
+        ordenarReferencias(foco) {
+          this.examen.referencias = ordenarRefs(this.examen.referencias);
+          this.$nextTick(() => foco?.focus());
+        },
+        siguiente() {
+          const vacio = this.estudiantes.find(e => !e.nombre.trim() && !Object.keys(e.marcas).length);
+          const e = vacio ?? estudianteNuevo();
+          if (!vacio) this.estudiantes.push(e);
+          this.actual = e.id;
+          this.$nextTick(() => this.$refs.nombre.focus());
+        },
+        borrarEstudiante(id) {
+          this.estudiantes = this.estudiantes.filter(e => e.id !== id);
+          if (!this.estudiantes.length) this.estudiantes.push(estudianteNuevo());
+          if (!this.estudiantes.some(e => e.id === this.actual)) this.actual = this.estudiantes[0].id;
+        },
+        vaciar() {
+          this.estudiantes = [estudianteNuevo()];
+          this.actual = this.estudiantes[0].id;
+        },
+        // El número es parte del nombre: si saliera de la posición, reordenar no se notaría.
+        agregarConsigna() {
+          let n = this.examen.consignas.length + 1;
+          while (this.examen.consignas.some(c => c.nombre.trim() === `Consigna ${n}`)) n++;
+          this.examen.consignas.push({ id: nuevoId(), nombre: `Consigna ${n}`, puntos: null });
+        },
+        // Solo pide confirmación si se perderían calificaciones ya cargadas.
+        quitarConsigna(c) {
+          const quitar = () => {
+            this.examen.consignas = this.examen.consignas.filter(x => x.id !== c.id);
+            this.estudiantes.forEach(e => { delete e.marcas[c.id]; });
+          };
+          if (this.estudiantes.some(e => e.marcas[c.id])) this.confirmar(c.id, quitar); else quitar();
+        },
+        quitarCalificacion(cal) {
+          const quitar = () => {
+            this.examen.escala = this.examen.escala.filter(x => x.id !== cal.id);
+            this.estudiantes.forEach(e => { for (const k in e.marcas) if (e.marcas[k] === cal.id) delete e.marcas[k]; });
+          };
+          if (this.estudiantes.some(e => Object.values(e.marcas).includes(cal.id))) this.confirmar(cal.id, quitar); else quitar();
+        },
+        adoptar() {
+          const usar = () => {
+            this.desdeUrl = false;
+            history.replaceState(null, '', window.location.pathname);
+            this.guardar();
+            this.avisar('Listo: ahora es tu examen.');
+          };
+          if (guardado()) this.confirmar('adoptar', usar); else usar();
+        },
+        reiniciar() {
+          this.desdeUrl = false;
+          try { localStorage.removeItem(CLAVE); } catch { /* modo privado */ }
+          history.replaceState(null, '', window.location.pathname);
+          Object.assign(this, estadoInicial());
+        },
+        async copiar(texto, aviso) {
+          try {
+            await navigator.clipboard.writeText(texto);
+            this.avisar(aviso);
+          } catch { window.prompt('Copialo desde acá:', texto); }
+        },
+        copiarTabla() { return this.copiar(tablaTexto(this.examen, this.estudiantes), 'Tabla copiada: pegala en tu planilla.'); },
+        compartir() {
+          const url = new URL(window.location.pathname, window.location.href);
+          url.searchParams.set('examen', JSON.stringify(this.examen));
+          return this.copiar(url.toString(), 'Link copiado: lleva el examen, sin estudiantes.');
+        }
+      }
+    });
+
+    (() => {
+      const root = document.documentElement;
+      app.mount('#app');
+      const btn = document.getElementById('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(root.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

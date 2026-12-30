@@ -55,6 +55,11 @@
 
     <div v-if="notice" class="alert alert-success alert-flotante py-2" role="status">{{ notice }}</div>
 
+    <div v-if="fromUrl" class="alert alert-info py-2" role="note">
+      Estás viendo listas compartidas: los cambios no se guardan y tus listas siguen intactas.
+      <a class="alert-link" :href="addAllUrl">Sumar a mis listas</a>
+    </div>
+
     <div class="row g-3">
       <div class="col-12 col-md-4">
         <div class="card mb-2">
@@ -93,7 +98,12 @@
                 v-model="selected.name" @input="save">
               <div class="d-flex flex-wrap gap-2">
                 <button class="btn btn-outline-secondary btn-sm" type="button" @click="duplicateList(selected)">⧉ Duplicar</button>
+                <button class="btn btn-outline-secondary btn-sm" type="button" :disabled="!selected.tasks.length" @click="saveAsTemplate(selected)">⚒️ Guardar en Checksmith</button>
                 <button class="btn btn-outline-danger btn-sm" type="button" @click="deleteList(selected)">Borrar lista</button>
+              </div>
+              <div class="form-check mt-2">
+                <input :id="'libre-' + selected.id" class="form-check-input" type="checkbox" v-model="selected.libre" @change="save">
+                <label :for="'libre-' + selected.id" class="form-check-label">Modo libre <span class="text-body-secondary small">(sin ❗ por día)</span></label>
               </div>
             </div>
           </div>
@@ -133,7 +143,7 @@
                       <input class="form-check-input" type="checkbox" :id="'task-' + item.task.id" :checked="item.task.done" @change="toggleTask(item.task)" :aria-label="'Tildar ' + item.task.text">
                     </div>
                     <div class="col">
-                      <span v-if="item.age > 0" :title="'Hace ' + daysLabel(item.age)">{{ '❗'.repeat(item.age) }} </span><label class="task-text mb-0" :class="{ 'fw-bold': item.top }" :for="'task-' + item.task.id">{{ item.task.text }}</label>
+                      <span v-if="item.age > 0 && !selected.libre" :title="'Hace ' + daysLabel(item.age)">{{ '❗'.repeat(item.age) }} </span><label class="task-text mb-0" :class="{ 'fw-bold': item.top }" :for="'task-' + item.task.id">{{ item.task.text }}</label>
                       <br>
                       <small class="text-body-secondary">Creada: {{ formatDate(item.task.createdAt) }}<span v-if="item.age > 0"> · ({{ daysLabel(item.age) }})</span></small>
                     </div>
@@ -251,6 +261,7 @@
       return {
         id: typeof obj.id === 'string' ? obj.id : newId(),
         name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim().slice(0, 80) : '(sin nombre)',
+        libre: obj.libre === true,
         tasks
       };
     }
@@ -323,7 +334,8 @@
       if (!base.selectedId || !base.lists.some(l => l.id === base.selectedId)) {
         base.selectedId = base.lists[0]?.id || null;
       }
-      const additions = [];
+      // ?addList={ lists } suma varias (listas compartidas); { name, tasks } suma una (Checksmith).
+      const additions = cleanSnapshot(params.get('addList'))?.lists ?? [];
       const viaAdd = cleanAddList(params.get('addList'), 'Lista de Checksmith');
       if (viaAdd) additions.push(viaAdd);
       // Compat: links viejos de Checksmith/GSD con ?data={tasks} se agregan, no reemplazan.
@@ -394,6 +406,11 @@
         totalTasks() {
           return this.lists.reduce((acc, l) => acc + l.tasks.length, 0);
         },
+        addAllUrl() {
+          // Sin ids: se generan nuevos al sumarlas, para no chocar con los propios.
+          const lists = this.lists.map(({ id, tasks, ...l }) => ({ ...l, tasks: tasks.map(({ id: _, ...t }) => t) }));
+          return `?addList=${encodeURIComponent(JSON.stringify({ lists }))}`;
+        },
         pendingCount() {
           return this.selectedTasks.filter(t => !t.done).length;
         },
@@ -425,8 +442,8 @@
       },
       methods: {
         save() {
-          // Un snapshot por URL no pisa lo guardado; se salta una sola vez y listo.
-          if (this.fromUrl) { this.fromUrl = false; return; }
+          // Un snapshot por URL nunca pisa lo guardado.
+          if (this.fromUrl) return;
           localStorage.setItem(STORAGE_KEY, JSON.stringify({ lists: this.lists, selectedId: this.selectedId }));
         },
         showNotice(text) {
@@ -455,12 +472,19 @@
           const copy = {
             id: newId(),
             name: `${list.name} (copia)`.slice(0, 80),
+            libre: list.libre,
             tasks: list.tasks.map(t => ({ ...t, id: newId() }))
           };
           this.lists.push(copy);
           this.selectedId = copy.id;
           this.save();
           this.showNotice('Se duplicó la lista.');
+        },
+        saveAsTemplate(list) {
+          // Van todas las tareas, también las tildadas; sin fechas ni estado.
+          const url = new URL('../checksmith/', window.location.href);
+          url.searchParams.set('addTemplate', JSON.stringify([{ name: list.name, items: list.tasks.map(t => ({ text: t.text })) }]));
+          window.open(url, '_blank', 'noopener');
         },
         deleteList(list) {
           this.lists = this.lists.filter(l => l.id !== list.id);
@@ -516,6 +540,7 @@
         reset() {
           if (!this.resetArmed) { this.resetArmed = true; clearTimeout(resetTimer); resetTimer = setTimeout(() => { this.resetArmed = false; }, 5000); return; }
           clearTimeout(resetTimer); this.resetArmed = false;
+          this.fromUrl = false;
           removeStored();
           this.lists = defaultLists();
           this.selectedId = this.lists[0]?.id || null;
@@ -582,7 +607,7 @@
           this.showNotice(this.pendingImport === 1 ? 'Se agregó 1 lista sin borrar las demás.' : `Se agregaron ${this.pendingImport} listas sin borrar las demás.`);
           this.pendingImport = 0;
         }
-        if (!this.fromUrl) this.save();
+        this.save();
         this.initSortable();
       }
     });

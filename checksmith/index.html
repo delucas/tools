@@ -56,6 +56,11 @@
 
     <div v-if="notice" class="alert alert-success py-2 alert-flotante" role="status">{{ notice }}</div>
 
+    <div v-if="fromUrl" class="alert alert-info py-2" role="note">
+      Estás viendo un catálogo compartido: los cambios no se guardan y tu catálogo sigue intacto.
+      <a class="alert-link" :href="addAllUrl">Sumar a mi catálogo</a>
+    </div>
+
     <div class="card mb-3">
       <div class="card-body">
         <form @submit.prevent="addTemplate">
@@ -217,9 +222,8 @@
     }
 
     function loadCatalog() {
-      // Prioridad: URL > localStorage > ejemplos. ?? (no ||) para respetar el catálogo vacío.
-      return cleanCatalog(new URLSearchParams(window.location.search).get('data'))
-        ?? cleanCatalog(readStoredRaw())
+      // ?? (no ||) para respetar el catálogo vacío.
+      return cleanCatalog(readStoredRaw())
         ?? defaultTemplates();
     }
 
@@ -230,10 +234,17 @@
 
     const app = Vue.createApp({
       data() {
-        const templates = loadCatalog();
+        // ?addTemplate=[{ name, items }] (desde GSD) se suma al catálogo, no lo reemplaza.
+        const params = new URLSearchParams(window.location.search);
+        const added = cleanCatalog(params.get('addTemplate')) ?? [];
+        // ?data= (Compartir) se muestra en lugar del catálogo propio, sin guardarse.
+        const shared = added.length ? null : cleanCatalog(params.get('data'));
+        const templates = shared ?? [...loadCatalog(), ...added];
         return {
           templates,
-          selectedId: templates[0]?.id || null,
+          selectedId: (added[0] ?? templates[0])?.id || null,
+          pendingImport: added.length,
+          fromUrl: shared !== null,
           newTemplateName: '',
           newItemText: '',
           shared: false,
@@ -253,12 +264,17 @@
         selected() {
           return this.templates.find(t => t.id === this.selectedId) || null;
         },
+        addAllUrl() {
+          const list = this.templates.map(t => ({ name: t.name, items: t.items.map(({ text }) => ({ text })) }));
+          return `?addTemplate=${encodeURIComponent(JSON.stringify(list))}`;
+        },
         totalItems() {
           return this.templates.reduce((acc, t) => acc + t.items.length, 0);
         }
       },
       methods: {
         save() {
+          if (this.fromUrl) return;
           localStorage.setItem(STORAGE_KEY, JSON.stringify({ templates: this.templates }));
         },
         showNotice(text) {
@@ -379,6 +395,7 @@
         reset() {
           if (!this.resetArmed) { this.resetArmed = true; clearTimeout(resetTimer); resetTimer = setTimeout(() => { this.resetArmed = false; }, 5000); return; }
           clearTimeout(resetTimer); this.resetArmed = false;
+          this.fromUrl = false;
           removeStored();
           this.templates = defaultTemplates();
           this.selectedId = this.templates[0]?.id || null;
@@ -418,6 +435,12 @@
       },
       mounted() {
         this.save();
+        if (this.pendingImport) {
+          // Ya guardada: se limpia la URL para no duplicarla al recargar.
+          history.replaceState(null, '', window.location.pathname);
+          this.showNotice(this.pendingImport === 1 ? 'Se agregó la plantilla sin borrar las demás.' : `Se agregaron ${this.pendingImport} plantillas sin borrar las demás.`);
+          this.pendingImport = 0;
+        }
         this.initSortable();
       }
     });

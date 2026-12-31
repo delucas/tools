@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="author" content="Lucas Videla">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%26%23x1f9e9%3B%3C/text%3E%3C/svg%3E">
+  <title>Rompecabezas — Armá tu foto</title>
+
+  <script>
+    // Tema antes del CSS para evitar el parpadeo (clave global `theme`).
+    (() => {
+      let guardado = null;
+      try { guardado = localStorage.getItem('theme'); } catch { /* modo privado */ }
+      const tema = guardado || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-bs-theme', tema);
+    })();
+  </script>
+
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha512-2bBQCjcnw658Lho4nlXJcc6WkV/UxpE/sAokbXPxQNGqmNdQrWqtw26Ns9kFF/yG792pKR1Sx8/Y1Lf1XN4GKA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <style>
+    #dropzone { cursor: pointer; border-style: dashed !important; }
+    #dropzone.dragging { border-color: var(--bs-primary) !important; background: var(--bs-primary-bg-subtle); }
+    #tablero { display: grid; background: var(--bs-tertiary-bg); margin: 0 auto; user-select: none; -webkit-user-select: none; }
+    .pieza { position: relative; border: 0; padding: 0; min-width: 0; min-height: 0; background: none; cursor: grab; touch-action: none; -webkit-touch-callout: none; }
+    .pieza.fija { cursor: default; touch-action: auto; }
+    .pieza:focus-visible { outline: 0; }
+    .pieza.elegida, .pieza:focus-visible { z-index: 1; }
+    .pieza.elegida::after, .pieza:focus-visible::after { content: ''; position: absolute; inset: 0; border: 4px solid var(--bs-primary); }
+    .pieza.arrastrada { z-index: 2; cursor: grabbing; opacity: .85; }
+    /* La cara no recibe eventos: lo que se toca es siempre la casilla, aunque la pieza sobresalga. */
+    .cara { position: absolute; inset: 0; pointer-events: none; background-repeat: no-repeat; }
+    .pieza:not(.fija) .cara { box-shadow: inset 0 0 0 1px #fff, inset 0 0 0 2px #000; }
+    .encastre .cara { inset: -25%; transition: transform .12s; }
+    .encastre .pieza:not(.fija) { z-index: 1; filter: drop-shadow(0 0 1px var(--bs-body-color)); }
+    .encastre .pieza:not(.fija) .cara { box-shadow: none; }
+    .encastre .pieza:not(.fija):not(.arrastrada) .cara { transform: scale(.68); }
+    .encastre .pieza.arrastrada { z-index: 2; }
+    .alert-flotante { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1050; max-width: min(92vw, 560px); margin-bottom: 0; box-shadow: var(--bs-box-shadow); }
+    p.signature { font-size: 0.8em; }
+  </style>
+</head>
+<body>
+
+  <main class="container py-4" style="max-width: 720px;">
+    <a href="../" class="d-inline-block mb-2 text-body-secondary small text-decoration-none">← Todas las herramientas</a>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div>
+        <h1 class="h3 mb-1">🧩 Rompecabezas</h1>
+        <p class="text-body-secondary mb-0">Elegí una foto y armala pieza por pieza.</p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button id="reset" class="btn btn-outline-secondary btn-sm" type="button">🗑️ Reiniciar</button>
+        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm" type="button">🌙</button>
+      </div>
+    </div>
+
+    <div id="notice" class="alert alert-success py-2 alert-flotante d-none" role="status"></div>
+
+    <section class="card mb-3">
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div class="btn-group" role="group" aria-label="Cantidad de piezas">
+            <button class="btn btn-tam" data-n="3" type="button">3×3</button>
+            <button class="btn btn-tam" data-n="5" type="button">5×5</button>
+            <button class="btn btn-tam" data-n="7" type="button">7×7</button>
+          </div>
+          <div class="btn-group" role="group" aria-label="Forma de las piezas">
+            <button class="btn btn-forma" data-forma="encastre" type="button" aria-label="Con encastre" title="Con encastre">🧩</button>
+            <button class="btn btn-forma" data-forma="cuadrada" type="button" aria-label="Cuadradas" title="Cuadradas">⬜</button>
+          </div>
+          <span id="mejor" class="small text-body-secondary"></span>
+        </div>
+
+        <div id="error" class="alert alert-danger py-2 d-none" role="alert"></div>
+        <input id="file-input" class="d-none" type="file" accept="image/*">
+        <div id="dropzone" class="border rounded p-5 text-center text-body-secondary" role="button" tabindex="0">
+          📷 Elegí una foto, arrastrala o pegala acá<br><small>No sale de tu navegador.</small>
+        </div>
+
+        <div id="juego" class="d-none">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <span>⏱️ <strong id="tiempo">0:00</strong> · <span id="avance"></span></span>
+            <div class="d-flex flex-wrap gap-2">
+              <button id="mezclar" class="btn btn-outline-secondary btn-sm" type="button">🔀 Mezclar</button>
+              <button id="otra" class="btn btn-outline-secondary btn-sm" type="button">📷 Otra foto</button>
+            </div>
+          </div>
+          <div id="gane" class="alert alert-success py-2 d-none" role="status"></div>
+          <div id="tablero" role="group" aria-label="Tablero del rompecabezas"></div>
+          <p class="form-text">Arrastrá una pieza sobre otra para intercambiarlas, o tocá una y después la otra. Las que quedan bien se fijan.</p>
+          <details id="pista">
+            <summary>👁️ Ver la foto original</summary>
+            <img id="original" class="img-fluid rounded mt-2" alt="Foto original">
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <hr>
+
+    <p class="signature text-body-secondary">Hecho con ❤️ y ⛏️ por <a href="https://www.sipofcode.com">Lucas</a>, con ayuda de las IA.</p>
+  </main>
+
+  <script>
+    const STORAGE_KEY = 'rompecabezas';
+    const LADO_MAX = 1600;
+
+    // __PURE_START__
+    const TAMANOS = [3, 5, 7];
+
+    // orden[casilla] = pieza. Sattolo: un solo ciclo, así ninguna pieza arranca en su lugar.
+    function mezclar(total) {
+      const orden = Array.from({ length: total }, (_, i) => i);
+      for (let i = total - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * i);
+        [orden[i], orden[j]] = [orden[j], orden[i]];
+      }
+      return orden;
+    }
+
+    // Intercambia dos casillas; las piezas ya ubicadas no se mueven.
+    function intercambiar(orden, a, b) {
+      if (a === b || orden[a] === a || orden[b] === b) return false;
+      [orden[a], orden[b]] = [orden[b], orden[a]];
+      return true;
+    }
+
+    // Un signo por borde interno: cortes[2p] es el derecho de la pieza p y cortes[2p + 1] el de abajo.
+    // Con 1 la pieza p saca la lengüeta; con -1 la recibe.
+    const cortar = (n) => Array.from({ length: 2 * n * n }, () => (Math.random() < .5 ? 1 : -1));
+
+    // Contorno de la pieza p en una casilla de ancho × alto, con origen en su esquina superior izquierda.
+    function contorno(p, n, cortes, ancho, alto) {
+      const f = Math.floor(p / n), c = p % n, u = Math.min(ancho, alto);
+      // [esquina x, y, dirección x, y, largo, signo]; hacia afuera es (dy, -dx).
+      const lados = [
+        [0, 0, 1, 0, ancho, f > 0 ? -cortes[2 * (p - n) + 1] : 0],
+        [ancho, 0, 0, 1, alto, c < n - 1 ? cortes[2 * p] : 0],
+        [ancho, alto, -1, 0, ancho, f < n - 1 ? cortes[2 * p + 1] : 0],
+        [0, alto, 0, -1, alto, c > 0 ? -cortes[2 * (p - 1)] : 0]
+      ];
+      // Lengüeta: cuello de 0,12 y cabeza redonda que llega a 0,24 del lado más corto.
+      const R = .105, CENTRO = .135, PASOS = 16, a0 = Math.asin(.06 / R);
+      const perfil = [[-.075, 0]];
+      for (let i = 0; i <= PASOS; i++) {
+        const a = a0 + (2 * Math.PI - 2 * a0) * i / PASOS;
+        perfil.push([-R * Math.sin(a), CENTRO - R * Math.cos(a)]);
+      }
+      perfil.push([.075, 0]);
+      return lados.flatMap(([x, y, dx, dy, largo, signo]) => [[x, y], ...(signo ? perfil : []).map(([s, v]) => {
+        const a = largo / 2 + s * u, b = v * u * signo;
+        return [x + dx * a + dy * b, y + dy * a - dx * b];
+      })]);
+    }
+
+    const ubicadas = (orden) => orden.filter((p, i) => p === i).length;
+    const formatoTiempo = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+    function normalizarEstado(s) {
+      const mejores = {};
+      for (const n of TAMANOS) if (Number.isInteger(s?.mejores?.[n]) && s.mejores[n] >= 0) mejores[n] = s.mejores[n];
+      return { n: TAMANOS.includes(s?.n) ? s.n : 3, forma: s?.forma === 'cuadrada' ? 'cuadrada' : 'encastre', mejores };
+    }
+    // __PURE_END__
+
+    const $ = (id) => document.getElementById(id);
+    const tablero = $('tablero'), dropzone = $('dropzone'), fileInput = $('file-input'), resetBtn = $('reset');
+
+    let guardado = null;
+    try { guardado = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch { /* modo privado o dato roto */ }
+    let state = normalizarEstado(guardado);
+    let foto = null; // { url, ancho, alto }
+    let orden = [], cortes = [], elegida = null, inicio = 0, reloj, arrastre = null, huboArrastre = false;
+
+    function persist() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* modo privado */ }
+    }
+
+    let noticeTimer;
+    function avisar(texto) {
+      $('notice').textContent = texto;
+      $('notice').classList.remove('d-none');
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => $('notice').classList.add('d-none'), 2500);
+    }
+
+    function mostrarError(texto) {
+      $('error').textContent = texto;
+      $('error').classList.toggle('d-none', !texto);
+    }
+
+    function pintarOpciones() {
+      document.querySelectorAll('.btn-forma').forEach((b) => {
+        const activo = b.dataset.forma === state.forma;
+        b.classList.toggle('btn-secondary', activo);
+        b.classList.toggle('btn-outline-secondary', !activo);
+        b.setAttribute('aria-pressed', activo);
+      });
+      document.querySelectorAll('.btn-tam').forEach((b) => {
+        const activo = Number(b.dataset.n) === state.n;
+        b.classList.toggle('btn-primary', activo);
+        b.classList.toggle('btn-outline-primary', !activo);
+        b.setAttribute('aria-pressed', activo);
+      });
+      const mejor = state.mejores[state.n];
+      $('mejor').textContent = `${state.n ** 2} piezas` + (mejor === undefined ? '' : ` · 🏆 ${formatoTiempo(mejor)}`);
+      $('dropzone').classList.toggle('d-none', !!foto);
+      $('juego').classList.toggle('d-none', !foto);
+    }
+
+    const segundos = () => Math.floor((Date.now() - inicio) / 1000);
+    const pintarTiempo = () => { $('tiempo').textContent = formatoTiempo(segundos()); };
+
+    function empezar() {
+      clearInterval(reloj);
+      arrastre = elegida = null;
+      pintarOpciones();
+      if (!foto) return;
+      const n = state.n;
+      orden = mezclar(n * n);
+      cortes = cortar(n);
+      tablero.style.gridTemplate = `repeat(${n}, 1fr) / repeat(${n}, 1fr)`;
+      tablero.style.aspectRatio = `${foto.ancho} / ${foto.alto}`;
+      // Entra entero en pantalla, también con fotos verticales.
+      tablero.style.width = `min(100%, ${75 * foto.ancho / foto.alto}vh)`;
+      tablero.replaceChildren(...orden.map((_, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.i = i;
+        const cara = document.createElement('span');
+        cara.className = 'cara';
+        cara.style.backgroundImage = `url("${foto.url}")`;
+        b.append(cara);
+        return b;
+      }));
+      $('gane').classList.add('d-none');
+      $('pista').open = false;
+      inicio = Date.now();
+      reloj = setInterval(pintarTiempo, 1000);
+      pintarTiempo();
+      pintar();
+    }
+
+    function pintar() {
+      const n = state.n, encastre = state.forma === 'encastre';
+      // Con encastre, la cara se pasa un 25 % de la casilla por lado para que entren las lengüetas (ver CSS).
+      const m = encastre ? .25 : 0, lado = 1 + 2 * m;
+      const pos = (k) => `${(k - m) / (n - lado) * 100}%`;
+      const pct = (v, total) => `${((v / total + m) / lado * 100).toFixed(3)}%`;
+      tablero.classList.toggle('encastre', encastre);
+      [...tablero.children].forEach((b, i) => {
+        const p = orden[i], fija = p === i;
+        b.className = `pieza${fija ? ' fija' : ''}${i === elegida ? ' elegida' : ''}`;
+        const cara = b.firstElementChild;
+        cara.style.backgroundSize = `${n / lado * 100}% ${n / lado * 100}%`;
+        cara.style.backgroundPosition = `${pos(p % n)} ${pos(Math.floor(p / n))}`;
+        cara.style.clipPath = encastre
+          ? `polygon(${contorno(p, n, cortes, foto.ancho, foto.alto).map(([x, y]) => `${pct(x, foto.ancho)} ${pct(y, foto.alto)}`).join()})`
+          : 'none';
+        b.setAttribute('aria-disabled', fija);
+        b.setAttribute('aria-pressed', i === elegida);
+        b.setAttribute('aria-label', `Fila ${Math.floor(i / n) + 1}, columna ${i % n + 1}: pieza ${p + 1}${fija ? ', ubicada' : ''}`);
+      });
+      $('avance').textContent = `${ubicadas(orden)} de ${orden.length}`;
+    }
+
+    function jugar(a, b) {
+      elegida = null;
+      if (intercambiar(orden, a, b) && ubicadas(orden) === orden.length) ganar();
+      pintar();
+    }
+
+    function ganar() {
+      clearInterval(reloj);
+      pintarTiempo();
+      const s = segundos(), previo = state.mejores[state.n];
+      const record = previo === undefined || s < previo;
+      if (record) { state.mejores[state.n] = s; persist(); pintarOpciones(); }
+      $('gane').textContent = `🎉 ¡Lo armaste en ${formatoTiempo(s)}!${record && previo !== undefined ? ' 🏆 Nuevo récord.' : ''}`;
+      $('gane').classList.remove('d-none');
+    }
+
+    // Arrastre con pointer events: el drag and drop nativo de HTML no anda bien en pantallas táctiles.
+    tablero.addEventListener('pointerdown', (e) => {
+      if (arrastre) return;
+      huboArrastre = false;
+      const el = e.target.closest('.pieza:not(.fija)');
+      if (!el || e.button !== 0) return;
+      arrastre = { el, id: e.pointerId, x: e.clientX, y: e.clientY };
+      el.setPointerCapture(e.pointerId);
+    });
+    tablero.addEventListener('pointermove', (e) => {
+      if (arrastre?.id !== e.pointerId) return;
+      const dx = e.clientX - arrastre.x, dy = e.clientY - arrastre.y;
+      if (!huboArrastre && Math.hypot(dx, dy) < 6) return;
+      huboArrastre = true;
+      arrastre.el.classList.add('arrastrada');
+      arrastre.el.style.transform = `translate(${dx}px, ${dy}px)`;
+    });
+    function soltar(e) {
+      if (arrastre?.id !== e.pointerId) return;
+      const { el } = arrastre;
+      arrastre = null;
+      el.style.transform = '';
+      el.classList.remove('arrastrada');
+      if (!huboArrastre || e.type === 'pointercancel') return;
+      const destino = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x !== el && x.classList.contains('pieza'));
+      jugar(Number(el.dataset.i), Number((destino || el).dataset.i));
+    }
+    tablero.addEventListener('pointerup', soltar);
+    tablero.addEventListener('pointercancel', soltar);
+
+    // Toque o teclado: elegir una y después la otra. El click que sigue a un arrastre se ignora.
+    tablero.addEventListener('click', (e) => {
+      if (huboArrastre && e.detail !== 0) return;
+      const el = e.target.closest('.pieza:not(.fija)');
+      if (!el) return;
+      const i = Number(el.dataset.i);
+      if (elegida === null) { elegida = i; pintar(); } else jugar(elegida, i);
+    });
+
+    async function cargar(file) {
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        // Se achica para que arrastrar sea fluido con fotos de muchos megapíxeles.
+        const escala = Math.min(1, LADO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+        const lienzo = document.createElement('canvas');
+        lienzo.width = Math.max(1, Math.round(img.naturalWidth * escala));
+        lienzo.height = Math.max(1, Math.round(img.naturalHeight * escala));
+        lienzo.getContext('2d').drawImage(img, 0, 0, lienzo.width, lienzo.height);
+        const blob = await new Promise((ok) => lienzo.toBlob(ok, 'image/webp', .9));
+        if (!blob) throw new Error('No se pudo procesar la imagen');
+        if (foto) URL.revokeObjectURL(foto.url);
+        foto = { url: URL.createObjectURL(blob), ancho: lienzo.width, alto: lienzo.height };
+        $('original').src = foto.url;
+        mostrarError('');
+        empezar();
+      } catch {
+        mostrarError('No se pudo abrir esa imagen. Probá con un JPG o PNG.');
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+
+    dropzone.addEventListener('click', () => fileInput.click());
+    dropzone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+    });
+    ['dragenter', 'dragover'].forEach((ev) => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add('dragging'); }));
+    ['dragleave', 'drop'].forEach((ev) => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove('dragging'); }));
+    dropzone.addEventListener('drop', (e) => cargar(e.dataTransfer?.files?.[0]));
+    fileInput.addEventListener('change', () => { cargar(fileInput.files[0]); fileInput.value = ''; });
+    document.addEventListener('paste', (e) => cargar([...(e.clipboardData?.files || [])].find((f) => f.type.startsWith('image/'))));
+
+    $('otra').addEventListener('click', () => fileInput.click());
+    $('mezclar').addEventListener('click', empezar);
+    document.querySelectorAll('.btn-tam').forEach((b) => b.addEventListener('click', () => {
+      if (Number(b.dataset.n) === state.n) return;
+      state.n = Number(b.dataset.n);
+      persist();
+      empezar();
+    }));
+
+    // Cambiar la forma no toca la partida.
+    document.querySelectorAll('.btn-forma').forEach((b) => b.addEventListener('click', () => {
+      state.forma = b.dataset.forma;
+      persist();
+      pintarOpciones();
+      if (foto) pintar();
+    }));
+
+    let resetArmada = false, resetTimer;
+    function resetDesarmar() {
+      resetArmada = false;
+      resetBtn.textContent = '🗑️ Reiniciar';
+      resetBtn.classList.replace('btn-danger', 'btn-outline-secondary');
+    }
+    resetBtn.addEventListener('click', () => {
+      clearTimeout(resetTimer);
+      if (!resetArmada) {
+        resetArmada = true;
+        resetBtn.textContent = '¿Seguro? Tocá de nuevo';
+        resetBtn.classList.replace('btn-outline-secondary', 'btn-danger');
+        resetTimer = setTimeout(resetDesarmar, 5000);
+        return;
+      }
+      resetDesarmar();
+      try { localStorage.removeItem(STORAGE_KEY); } catch { /* modo privado */ }
+      if (foto) URL.revokeObjectURL(foto.url);
+      foto = null;
+      state = normalizarEstado(null);
+      mostrarError('');
+      empezar();
+      avisar('Listo: se borraron la foto y los récords.');
+    });
+
+    // theme toggle: Bootstrap's native data-bs-theme, remembered per browser
+    (() => {
+      const root = document.documentElement;
+      const btn = document.getElementById('theme-toggle');
+      const apply = (t) => { root.setAttribute('data-bs-theme', t); btn.textContent = t === 'dark' ? '☀️' : '🌙'; };
+      apply(document.documentElement.getAttribute('data-bs-theme') || 'light');
+      btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('theme', next); } catch { /* modo privado */ }
+        apply(next);
+      });
+    })();
+
+    empezar();
+  </script>
+</body>
+</html>

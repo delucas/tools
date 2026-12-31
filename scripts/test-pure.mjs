@@ -22,6 +22,49 @@ const RAIZ_PATH = fileURLToPath(RAIZ);
 const plano = (valor) => JSON.parse(JSON.stringify(valor));
 
 const CASOS = {
+  rompecabezas: {
+    exportar: ['TAMANOS', 'mezclar', 'intercambiar', 'cortar', 'contorno', 'ubicadas', 'formatoTiempo', 'normalizarEstado'],
+    pruebas: (t) => [
+      ['mezclar: están todas y ninguna en su lugar', () => {
+        for (const n of t.TAMANOS) for (let k = 0; k < 50; k++) {
+          const orden = t.mezclar(n * n);
+          assert.equal(new Set(orden).size, n * n);
+          assert.equal(t.ubicadas(orden), 0);
+        }
+      }],
+      ['intercambiar: mueve sueltas y respeta las ubicadas', () => {
+        const orden = [1, 2, 0, 3];
+        assert.equal(t.intercambiar(orden, 0, 3), false);
+        assert.equal(t.intercambiar(orden, 1, 1), false);
+        assert.equal(t.intercambiar(orden, 0, 2), true);
+        assert.deepEqual(orden, [0, 2, 1, 3]);
+        assert.equal(t.intercambiar(orden, 1, 2), true);
+        assert.equal(t.ubicadas(orden), 4);
+      }],
+      ['contorno: las piezas encastran sin huecos ni superposición', () => {
+        const n = 5, w = 3, h = 2, cortes = t.cortar(n);
+        const clave = (x, y) => `${x.toFixed(6)},${y.toFixed(6)}`.replace(/-(0\.0+)(?=,|$)/g, '$1');
+        const aristas = new Map();
+        let area = 0;
+        for (let p = 0; p < n * n; p++) {
+          const pts = t.contorno(p, n, cortes, w, h).map(([x, y]) => [x + (p % n) * w, y + Math.floor(p / n) * h]);
+          pts.forEach(([x, y], i) => {
+            const [x2, y2] = pts[(i + 1) % pts.length];
+            area += (x * y2 - x2 * y) / 2;
+            const ida = `${clave(x, y)}|${clave(x2, y2)}`, vuelta = `${clave(x2, y2)}|${clave(x, y)}`;
+            if (!aristas.delete(vuelta)) aristas.set(ida, true);
+          });
+        }
+        assert.ok(Math.abs(area - n * n * w * h) < 1e-6);
+        assert.equal(aristas.size, 4 * n); // solo queda sin pareja el marco
+      }],
+      ['formatoTiempo y normalizarEstado', () => {
+        assert.deepEqual([0, 65, 600].map(t.formatoTiempo), ['0:00', '1:05', '10:00']);
+        assert.deepEqual(plano(t.normalizarEstado(null)), { n: 3, forma: 'encastre', mejores: {} });
+        assert.deepEqual(plano(t.normalizarEstado({ n: 4, forma: 'cuadrada', mejores: { 5: 80, 7: 'x', 9: 1 } })), { n: 3, forma: 'cuadrada', mejores: { 5: 80 } });
+      }]
+    ]
+  },
   notas: {
     exportar: ['examenInicial', 'curvaDe', 'frecuencias', 'ordenarRefs', 'colorDe', 'repartir', 'errorDe', 'aNota', 'referenciasDe', 'calificar', 'normalizarEstado', 'tablaTexto'],
     pruebas: (t) => {

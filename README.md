@@ -83,6 +83,7 @@ El índice es una PWA mínima: `manifest.webmanifest`, `icons/` y `sw.js` en la 
 | [`8`](./8) | 🔢 8: el juego del ocho, con óptimo exacto y ranking por nivel. |
 | [`sudoku6`](./sudoku6) | 🔢 Sudoku6: sudoku chico y tranquilo, con anotaciones y partida guardada. |
 | [`gardner`](./gardner) | ♟️ Gardner: ajedrez 5×5 para dos jugadores en el mismo celular. |
+| [`rompecabezas`](./rompecabezas) | 🧩 Rompecabezas: convertí tu foto en un rompecabezas de 9, 25 o 49 piezas y armalo arrastrando. |
 | [`clippy`](./clippy) | 📋 Clippy: pegá algo y mirá qué hay adentro del portapapeles. |
 | [`asignatron`](./asignatron) | 🎲 Asignatron: repartí un elemento de cada lista por destinatario, al azar. |
 | [`cerrajero`](./cerrajero) | 🗝️ Cerrajero: perfilá una llave sobre la pantalla, con líneas ajustables y dibujo en vivo. |
